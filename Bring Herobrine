@@ -757,7 +757,12 @@ end)
 -- ==================== 3 BALLS (отдельный GUI, незакрепленные детали) ====================
 local BALL_DISTANCE = 46
 local BALL_HEIGHT = 36 -- высота шарика над головой и под ногами
-local BALL_COUNT = 5 -- 3 по кругу, 1 над головой, 1 под ногами
+local BALL_SPIN = 2 -- вращение шарика вокруг своей оси (радиан в секунду)
+local LINK_GAP = 3 -- не доходить до меня примерно на один шаг
+local LONG_RATIO = 3 -- во сколько раз длина больше ширины, чтобы деталь стала мостиком
+local LINK_SPEED = 10 -- до этой скорости палки строят лучи, выше возвращаются в шарики
+local SHORT_WIDTH = 1.5 -- "узкая" деталь: ширина не больше этой
+local BALL_COUNT = 7 -- 4 по кругу, 1 над головой, 1 под ногами, 1 внутри персонажа
 local PULL_TIME = 0.5 -- сколько секунд сначала тянуть деталь к себе
 local BALL_SPEED = 30 -- студов в секунду по кругу
 
@@ -915,8 +920,31 @@ local function claimPart(part)
     mover.Position = part.Position
     mover.Parent = part
 
+    local size = part.Size
+    local dims = { size.X, size.Y, size.Z }
+    table.sort(dims)
+    local long = dims[3] >= dims[2] * LONG_RATIO
+    local turn = CFrame.new() -- поворот, чтобы длинная сторона легла вдоль линии
+    if size.X == dims[3] then
+        turn = CFrame.Angles(0, math.pi / 2, 0)
+    elseif size.Y == dims[3] then
+        turn = CFrame.Angles(math.pi / 2, 0, 0)
+    end
+
+    local gyro = Instance.new("BodyGyro")
+    gyro.Name = "ThreeBallGyro"
+    gyro.MaxTorque = Vector3.zero
+    gyro.P = 20000
+    gyro.D = 800
+    gyro.Parent = part
+
     return {
         part = part,
+        long = long,
+        short = not long and dims[2] <= SHORT_WIDTH and dims[3] >= dims[2] * 1.5,
+        length = dims[3],
+        turn = turn,
+        gyro = gyro,
         born = os.clock(),
         mover = mover,
         anchor = anchor,
@@ -973,6 +1001,7 @@ local function startBalls()
     end)
 
     local spin = 0
+    local selfSpin = 0
     ballsConn = RunService.Heartbeat:Connect(function(dt)
         if not ballsActive then return end
 
@@ -998,6 +1027,7 @@ local function startBalls()
 
         spin = (spin + dt * BALL_SPEED / BALL_DISTANCE) % (math.pi * 2)
         local count = #controlledBalls
+        selfSpin = (selfSpin + dt * BALL_SPIN) % (math.pi * 2)
 
         -- счетчик: сколько деталей взято и сколько реально под управлением
         local owned = 0
@@ -1010,50 +1040,115 @@ local function startBalls()
             ballsHint.Text = "parts: " .. count
         end
 
-        for i, item in ipairs(controlledBalls) do
-            local part = item.part
-            local anchor = item.anchor
-            if part and part.Parent and anchor and anchor.Parent then
-                -- какой шарик и какое место на его поверхности
-                local ball = (i - 1) % BALL_COUNT
-                local index = math.floor((i - 1) / BALL_COUNT)
-                local size = math.ceil(count / BALL_COUNT)
-                local radius = math.clamp(math.sqrt(size) * 0.8, 2, 8)
+        -- где сейчас центры 7 шариков
+        local function ballCenter(ball)
+            if ball < 4 then
+                local angle = spin + ball * math.pi / 2
+                return hrp.Position + Vector3.new(
+                    math.cos(angle) * BALL_DISTANCE,
+                    shoulderY,
+                    math.sin(angle) * BALL_DISTANCE
+                )
+            elseif ball == 4 then
+                return hrp.Position + Vector3.new(0, BALL_HEIGHT, 0)
+            elseif ball == 6 then
+                return hrp.Position -- внутри персонажа
+            end
+            return hrp.Position - Vector3.new(0, BALL_HEIGHT, 0)
+        end
 
-                local y = 1 - 2 * (index + 0.5) / size
-                local ring = math.sqrt(math.max(0, 1 - y * y))
-                local theta = index * 2.39996 + spin * 3
-                local offset = Vector3.new(math.cos(theta) * ring, y, math.sin(theta) * ring) * radius
-
-                -- 0, 1, 2 крутятся по кругу, 3 над головой, 4 под ногами
-                local center
-                if ball < 3 then
-                    local angle = spin + ball * math.pi * 2 / 3
-                    center = hrp.Position + Vector3.new(
-                        math.cos(angle) * BALL_DISTANCE,
-                        shoulderY,
-                        math.sin(angle) * BALL_DISTANCE
-                    )
-                elseif ball == 3 then
-                    center = hrp.Position + Vector3.new(0, BALL_HEIGHT, 0)
-                else
-                    center = hrp.Position - Vector3.new(0, BALL_HEIGHT, 0)
-                end
-                local pos = center + offset
-                -- сначала к себе, чтобы игра отдала управление, потом в кольцо
-                if os.clock() - item.born < PULL_TIME then
-                    local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                    if me then pos = me.Position + Vector3.new(0, 6, 0) end
-                end
-                anchor.CFrame = CFrame.new(pos)
-                pcall(function()
-                    item.mover.Position = pos
-                    -- постоянная скорость держит сетевое владение деталью
-                    part.AssemblyLinearVelocity = getgenv().Network.Velocity
-                    part.AssemblyAngularVelocity = Vector3.zero
-                end)
+        -- до speed 10 палки строят лучи; готовые лучи новых палок не берут
+        local linking = BALL_SPEED <= LINK_SPEED
+        local balls, links = {}, {}
+        local shorts = {}
+        for _, item in ipairs(controlledBalls) do
+            -- в лучи берем только детали под управлением, чтобы луч не был визуальным
+            local real = not isnetworkowner or (item.part.Parent and isnetworkowner(item.part))
+            if linking and real and item.long then
+                table.insert(links, item)
+            elseif linking and real and item.short then
+                table.insert(shorts, item)
+            else
+                table.insert(balls, item)
             end
         end
+        for _, item in ipairs(shorts) do -- сначала длинные, потом короткие
+            table.insert(links, item)
+        end
+
+        local function move(item, pos, look)
+            local part = item.part
+            if not (part and part.Parent and item.anchor and item.anchor.Parent) then return end
+            if os.clock() - item.born < PULL_TIME then
+                local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                if me then pos = me.Position + Vector3.new(0, 6, 0) end
+            end
+            item.anchor.CFrame = CFrame.new(pos)
+            pcall(function()
+                item.mover.Position = pos
+                part.AssemblyLinearVelocity = getgenv().Network.Velocity
+                if look then
+                    item.gyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+                    item.gyro.CFrame = look * item.turn
+                else
+                    item.gyro.MaxTorque = Vector3.zero
+                    part.AssemblyAngularVelocity = Vector3.zero
+                end
+            end)
+        end
+
+        -- размер шариков (7 групп)
+        local radius = math.clamp(math.sqrt(math.ceil(#balls / BALL_COUNT)) * 0.8, 2, 8)
+
+        if #links > 0 then
+            -- линии: от каждого шарика ко мне и между четырьмя боковыми
+            local segments = {}
+            local function toMe(ball)
+                local center = ballCenter(ball)
+                local dir = (center - hrp.Position).Unit
+                table.insert(segments, { center - dir * radius, hrp.Position + dir * LINK_GAP })
+            end
+            local function between(a, b)
+                local from, to = ballCenter(a), ballCenter(b)
+                local dir = (to - from).Unit
+                table.insert(segments, { from + dir * radius, to - dir * radius })
+            end
+            for ball = 0, 3 do toMe(ball) end
+            for ball = 0, 3 do between(ball, (ball + 1) % 4) end
+            toMe(4)
+            toMe(5)
+
+            -- ставим детали встык: заполнили один луч, начинаем следующий
+            local current, used = 1, 0
+            for _, item in ipairs(links) do
+                local segment = segments[current]
+                if segment then
+                    local from, to = segment[1], segment[2]
+                    local total = (to - from).Magnitude
+                    local along = math.max(math.min(used + item.length / 2, total - item.length / 2), 0)
+                    local pos = from + (to - from).Unit * along
+                    move(item, pos, CFrame.lookAt(pos, to))
+                    used += item.length
+                    if used >= total then
+                        current, used = current + 1, 0
+                    end
+                else
+                    table.insert(balls, item) -- все лучи готовы, лишние в шарики
+                end
+            end
+        end
+
+        local size = math.ceil(#balls / BALL_COUNT)
+        for i, item in ipairs(balls) do
+            local ball = (i - 1) % BALL_COUNT
+            local index = math.floor((i - 1) / BALL_COUNT)
+            local y = 1 - 2 * (index + 0.5) / size
+            local ring = math.sqrt(math.max(0, 1 - y * y))
+            local theta = index * 2.39996 + selfSpin
+            local offset = Vector3.new(math.cos(theta) * ring, y, math.sin(theta) * ring) * radius
+            move(item, ballCenter(ball) + offset)
+        end
+
     end)
 
     return true
@@ -1066,7 +1161,7 @@ ballsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ballsGui.Parent = CoreGui
 
 local ballsFrame = Instance.new("Frame")
-ballsFrame.Size = UDim2.new(0, 210, 0, 138)
+ballsFrame.Size = UDim2.new(0, 210, 0, 230)
 ballsFrame.Position = UDim2.new(0.5, 120, 0.65, 0)
 ballsFrame.BackgroundColor3 = PURPLE
 ballsFrame.BackgroundTransparency = 0.1
@@ -1161,6 +1256,52 @@ ballsBox:GetPropertyChangedSignal("Text"):Connect(function()
         ballsBox.Text = p.Name
         ballsBox.CursorPosition = #p.Name + 1
     end
+end)
+
+-- ряд "-  значение  +"
+local function makeAdjustRow(y, getText, change)
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -96, 0, 26)
+    label.Position = UDim2.new(0, 48, 0, y)
+    label.BackgroundTransparency = 1
+    label.TextColor3 = WHITE
+    label.TextSize = 11
+    label.Font = Enum.Font.GothamBold
+    label.Text = getText()
+    label.Parent = ballsFrame
+
+    for _, info in ipairs({ { "-", UDim2.new(0, 10, 0, y), -1 }, { "+", UDim2.new(1, -44, 0, y), 1 } }) do
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(0, 34, 0, 26)
+        btn.Position = info[2]
+        btn.Text = info[1]
+        btn.Parent = ballsFrame
+        styleButton(btn)
+        btn.TextSize = 16
+        btn.Activated:Connect(function()
+            change(info[3])
+            label.Text = getText()
+        end)
+    end
+end
+
+makeAdjustRow(122, function()
+    return "distance: " .. BALL_DISTANCE
+end, function(dir)
+    BALL_DISTANCE = math.clamp(BALL_DISTANCE + dir * 5, 6, 101)
+    BALL_HEIGHT = math.clamp(BALL_HEIGHT + dir * 5, 6, 91)
+end)
+
+makeAdjustRow(152, function()
+    return "speed: " .. BALL_SPEED
+end, function(dir)
+    BALL_SPEED = math.clamp(BALL_SPEED + dir * 10, 0, 200)
+end)
+
+makeAdjustRow(182, function()
+    return "spin: " .. BALL_SPIN
+end, function(dir)
+    BALL_SPIN = math.clamp(BALL_SPIN + dir, 0, 20)
 end)
 
 local function refreshBallsStatus(reason)
