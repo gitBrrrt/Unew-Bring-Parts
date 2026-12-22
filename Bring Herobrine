@@ -749,11 +749,12 @@ local LINK_GAP = 3 -- не доходить до меня примерно на 
 local LONG_RATIO = 3 -- во сколько раз длина больше ширины, чтобы деталь стала мостиком
 local LINK_SPEED = 10 -- до этой скорости палки строят лучи, выше возвращаются в шарики
 local SHORT_WIDTH = 1.5 -- "узкая" деталь: ширина не больше этой
-local BALL_COUNT = 7 -- 4 по кругу, 1 над головой, 1 под ногами, 1 внутри персонажа
+local BALL_COUNT = 6 -- 4 по кругу, 1 над головой, 1 под ногами (внутрь персонажа - только TPA-Me)
 local PULL_TIME = 0.5 -- сколько секунд сначала тянуть деталь к себе
 local BALL_SPEED = 30 -- студов в секунду по кругу
 
 local ballsActive = false
+local tpaMe = false -- TPA-Me: все детали внутрь моего персонажа
 local ballsTarget = nil -- nil = шарики вокруг меня
 local ballsFolder = nil
 local ballsConn = nil
@@ -1027,7 +1028,7 @@ local function startBalls()
             ballsHint.Text = "parts: " .. count
         end
 
-        -- где сейчас центры 7 шариков
+        -- где сейчас центры 6 шариков
         local function ballCenter(ball)
             if ball < 4 then
                 local angle = spin + ball * math.pi / 2
@@ -1070,8 +1071,17 @@ local function startBalls()
                 local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
                 if me then pos = me.Position + Vector3.new(0, 6, 0) end
             end
+            local inside = false
+            if tpaMe then
+                local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                if me then pos, look, inside = me.Position, nil, true end
+            end
             item.anchor.CFrame = CFrame.new(pos)
             pcall(function()
+                -- мгновенный перенос только своих деталей, чтобы не было "визуала"
+                if inside and isnetworkowner and isnetworkowner(part) then
+                    part.CFrame = CFrame.new(pos)
+                end
                 item.mover.Position = pos
                 part.AssemblyLinearVelocity = getgenv().Network.Velocity
                 if look then
@@ -1084,7 +1094,7 @@ local function startBalls()
             end)
         end
 
-        -- размер шариков (7 групп)
+        -- размер шариков (6 групп)
         local radius = math.clamp(math.sqrt(math.ceil(#balls / BALL_COUNT)) * 0.8, 2, 8)
 
         if #links > 0 then
@@ -1148,7 +1158,7 @@ ballsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ballsGui.Parent = CoreGui
 
 local ballsFrame = Instance.new("Frame")
-ballsFrame.Size = UDim2.new(0, 210, 0, 230)
+ballsFrame.Size = UDim2.new(0, 210, 0, 262)
 ballsFrame.Position = UDim2.new(0.5, 120, 0.65, 0)
 ballsFrame.BackgroundColor3 = PURPLE
 ballsFrame.BackgroundTransparency = 0.1
@@ -1394,6 +1404,27 @@ end)
 
 RunService.Heartbeat:Connect(function()
     stopFrame.Visible = ballsActive and ballsTarget ~= nil
+end)
+
+-- переключатель TPA-Me
+local tpaBtn = Instance.new("TextButton")
+tpaBtn.Size = UDim2.new(1, -20, 0, 26)
+tpaBtn.Position = UDim2.new(0, 10, 0, 214)
+tpaBtn.Text = "TPA-Me: off"
+tpaBtn.Parent = ballsFrame
+styleButton(tpaBtn)
+tpaBtn.Activated:Connect(function()
+    if not tpaMe and not ballsActive then
+        local ok, reason = startBalls()
+        if not ok then
+            refreshBallsStatus(reason)
+            return
+        end
+        refreshBallsStatus(nil)
+    end
+    tpaMe = not tpaMe
+    tpaBtn.Text = tpaMe and "TPA-Me: on" or "TPA-Me: off"
+    tpaBtn.BackgroundColor3 = tpaMe and Color3.fromRGB(40, 90, 60) or PURPLE
 end)
 
 UserInputService.InputBegan:Connect(function(input, gp)
