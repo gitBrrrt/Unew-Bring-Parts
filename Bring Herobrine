@@ -231,6 +231,7 @@ local function styleButton(btn)
     local s = Instance.new("UIStroke")
     s.Color = WHITE
     s.Thickness = 1.5
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     s.Parent = btn
 end
 
@@ -280,6 +281,7 @@ Instance.new("UICorner", textBox).CornerRadius = UDim.new(0, 0)
 local tbStroke = Instance.new("UIStroke")
 tbStroke.Color = WHITE
 tbStroke.Thickness = 1.3
+tbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 tbStroke.Parent = textBox
 
 local listBtn = Instance.new("TextButton")
@@ -295,6 +297,7 @@ Instance.new("UICorner", listBtn).CornerRadius = UDim.new(0, 0)
 local lbStroke = Instance.new("UIStroke")
 lbStroke.Color = WHITE
 lbStroke.Thickness = 1.3
+lbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 lbStroke.Parent = listBtn
 
 local bringBtn = Instance.new("TextButton")
@@ -711,9 +714,11 @@ end)
 local BALL_DISTANCE = 6
 
 local ballsActive = false
+local ballsTarget = nil -- nil = шарики вокруг меня
 local ballsFolder = nil
 local ballsConn = nil
 local controlledBalls = {}
+local ballsStatus
 
 local function isCharacterPart(part)
     local model = part:FindFirstAncestorOfClass("Model")
@@ -924,7 +929,11 @@ local function startBalls()
             sethiddenproperty(LocalPlayer, "MaxSimulationRadius", math.huge)
         end)
 
-        local char = LocalPlayer.Character
+        if ballsTarget and not ballsTarget.Parent then
+            ballsTarget = nil -- игрок вышел
+            ballsStatus.Text = "Balls: On"
+        end
+        local char = (ballsTarget or LocalPlayer).Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         local head = char and char:FindFirstChild("Head")
         if not hrp then return end
@@ -974,7 +983,7 @@ ballsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ballsGui.Parent = CoreGui
 
 local ballsFrame = Instance.new("Frame")
-ballsFrame.Size = UDim2.new(0, 210, 0, 118)
+ballsFrame.Size = UDim2.new(0, 210, 0, 138)
 ballsFrame.Position = UDim2.new(0.5, 120, 0.65, 0)
 ballsFrame.BackgroundColor3 = PURPLE
 ballsFrame.BackgroundTransparency = 0.1
@@ -1007,13 +1016,13 @@ ballsHint.Parent = ballsFrame
 
 local enterBallsBtn = Instance.new("TextButton")
 enterBallsBtn.Size = UDim2.new(1, -20, 0, 28)
-enterBallsBtn.Position = UDim2.new(0, 10, 0, 58)
+enterBallsBtn.Position = UDim2.new(0, 10, 0, 88)
 enterBallsBtn.Text = "Enter 3 Balls"
 enterBallsBtn.Parent = ballsFrame
 styleButton(enterBallsBtn)
 enterBallsBtn.BackgroundColor3 = Color3.fromRGB(70, 25, 90)
 
-local ballsStatus = Instance.new("TextLabel")
+ballsStatus = Instance.new("TextLabel")
 ballsStatus.Size = UDim2.new(1, -10, 0, 14)
 ballsStatus.Position = UDim2.new(0, 5, 1, -18)
 ballsStatus.BackgroundTransparency = 1
@@ -1022,6 +1031,54 @@ ballsStatus.TextColor3 = WHITE
 ballsStatus.TextSize = 11
 ballsStatus.Font = Enum.Font.Gotham
 ballsStatus.Parent = ballsFrame
+
+-- Поле ника + Done
+local ballsBox = Instance.new("TextBox")
+ballsBox.Size = UDim2.new(0, 135, 0, 26)
+ballsBox.Position = UDim2.new(0, 10, 0, 56)
+ballsBox.BackgroundColor3 = Color3.fromRGB(25, 10, 40)
+ballsBox.BorderSizePixel = 0
+ballsBox.Text = ""
+ballsBox.PlaceholderText = "nickname"
+ballsBox.TextColor3 = WHITE
+ballsBox.PlaceholderColor3 = Color3.fromRGB(150, 150, 160)
+ballsBox.TextSize = 11
+ballsBox.Font = Enum.Font.Gotham
+ballsBox.ClearTextOnFocus = true -- нажал на поле снова, ник пропал
+ballsBox.Parent = ballsFrame
+local boxStroke = Instance.new("UIStroke")
+boxStroke.Color = WHITE
+boxStroke.Thickness = 1.3
+boxStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+boxStroke.Parent = ballsBox
+
+local doneBtn = Instance.new("TextButton")
+doneBtn.Size = UDim2.new(0, 48, 0, 26)
+doneBtn.Position = UDim2.new(0, 152, 0, 56)
+doneBtn.Text = "Done"
+doneBtn.Parent = ballsFrame
+styleButton(doneBtn)
+
+local function findByPrefix(text)
+    if #text < 3 then return nil end
+    local lower = string.lower(text)
+    for _, field in ipairs({ "Name", "DisplayName" }) do
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and string.sub(string.lower(p[field]), 1, #lower) == lower then
+                return p
+            end
+        end
+    end
+    return nil
+end
+
+ballsBox:GetPropertyChangedSignal("Text"):Connect(function()
+    local p = findByPrefix(ballsBox.Text)
+    if p and ballsBox.Text ~= p.Name then
+        ballsBox.Text = p.Name
+        ballsBox.CursorPosition = #p.Name + 1
+    end
+end)
 
 local function refreshBallsStatus(reason)
     if reason == "character" then
@@ -1037,7 +1094,7 @@ local function refreshBallsStatus(reason)
         return
     end
     if ballsActive then
-        ballsStatus.Text = "Balls: On"
+        ballsStatus.Text = ballsTarget and ("Balls: " .. ballsTarget.Name) or "Balls: On"
         ballsStatus.TextColor3 = Color3.fromRGB(140, 255, 160)
         enterBallsBtn.BackgroundColor3 = Color3.fromRGB(40, 90, 60)
     else
@@ -1048,8 +1105,15 @@ local function refreshBallsStatus(reason)
 end
 
 enterBallsBtn.MouseButton1Click:Connect(function()
+    -- шарики у игрока и поле пустое: вернуть их мне, не выключая
+    if ballsActive and ballsTarget and ballsBox.Text == "" then
+        ballsTarget = nil
+        refreshBallsStatus(nil)
+        return
+    end
     if ballsActive then
         releaseBalls()
+        ballsTarget = nil
         refreshBallsStatus(nil)
         return
     end
@@ -1059,6 +1123,27 @@ enterBallsBtn.MouseButton1Click:Connect(function()
     else
         refreshBallsStatus(reason)
     end
+end)
+
+doneBtn.MouseButton1Click:Connect(function()
+    local p = nil
+    if ballsBox.Text ~= "" then
+        p = findByPrefix(ballsBox.Text)
+        if not p then
+            ballsStatus.Text = "Player not found"
+            ballsStatus.TextColor3 = Color3.fromRGB(255, 160, 120)
+            return
+        end
+    end
+    ballsTarget = p -- пустое поле = вернуть шарики себе
+    if not ballsActive then
+        local ok, reason = startBalls()
+        if not ok then
+            refreshBallsStatus(reason)
+            return
+        end
+    end
+    refreshBallsStatus(nil)
 end)
 
 UserInputService.InputBegan:Connect(function(input, gp)
