@@ -727,6 +727,7 @@ end)
 
 -- ==================== 3 BALLS (отдельный GUI, незакрепленные детали) ====================
 local BALL_DISTANCE = 36
+local BALL_COUNT = 3 -- сколько шариков собрать из деталей (1 = один большой)
 local PULL_TIME = 2 -- сколько секунд сначала тянуть деталь к себе
 local BALL_SPEED = 30 -- студов в секунду по кругу
 
@@ -920,13 +921,12 @@ local function startBalls()
 
     ballsActive = true
 
-    -- раз в 2 секунды ищем новые и открепившиеся детали и облетаем их
+    -- раз в 2 секунды ищем новые и открепившиеся детали
     local myFolder = ballsFolder
     local function running()
         return ballsActive and ballsFolder == myFolder
     end
     task.spawn(function()
-        local queue = table.clone(controlledBalls)
         while running() do
             for _, entry in ipairs(collectUnanchored()) do
                 if not running() then return end
@@ -935,29 +935,9 @@ local function startBalls()
                     taken[assembly] = true
                     local item = claimPart(entry.part)
                     table.insert(controlledBalls, item)
-                    table.insert(queue, item)
                 end
             end
 
-            local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            if me and #queue > 0 then
-                local home = me.CFrame
-                for _, item in ipairs(queue) do
-                    if not running() or not me.Parent then break end
-                    local part = item.part
-                    if part and part.Parent and not (isnetworkowner and isnetworkowner(part)) then
-                        me.CFrame = CFrame.new(part.Position + Vector3.new(0, 5, 0))
-                        me.AssemblyLinearVelocity = Vector3.zero
-                        task.wait(0.25)
-                        item.born = os.clock()
-                    end
-                end
-                if me.Parent then
-                    me.CFrame = home
-                    me.AssemblyLinearVelocity = Vector3.zero
-                end
-                queue = {}
-            end
             task.wait(2)
         end
     end)
@@ -1005,12 +985,24 @@ local function startBalls()
             local part = item.part
             local anchor = item.anchor
             if part and part.Parent and anchor and anchor.Parent then
-                local angle = spin + (i / count) * math.pi * 2
-                local pos = hrp.Position + Vector3.new(
+                -- какой шарик и какое место на его поверхности
+                local ball = (i - 1) % BALL_COUNT
+                local index = math.floor((i - 1) / BALL_COUNT)
+                local size = math.ceil(count / BALL_COUNT)
+                local radius = math.clamp(math.sqrt(size) * 0.8, 2, 8)
+
+                local y = 1 - 2 * (index + 0.5) / size
+                local ring = math.sqrt(math.max(0, 1 - y * y))
+                local theta = index * 2.39996 + spin * 3
+                local offset = Vector3.new(math.cos(theta) * ring, y, math.sin(theta) * ring) * radius
+
+                local angle = spin + ball / BALL_COUNT * math.pi * 2
+                local center = hrp.Position + Vector3.new(
                     math.cos(angle) * BALL_DISTANCE,
-                    heights[(i % 3) + 1],
+                    math.max(heights[(ball % 3) + 1], radius),
                     math.sin(angle) * BALL_DISTANCE
                 )
+                local pos = center + offset
                 -- сначала к себе, чтобы игра отдала управление, потом в кольцо
                 if os.clock() - item.born < PULL_TIME then
                     local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
