@@ -1045,6 +1045,9 @@ function Model.draw(items, move, hrp, spin)
             table.insert(segments, { a, b })
         end
         if Model.cycle == 1 then
+            for i = 1, 6 do -- сначала палки от всех шаров в моего персонажа
+                link(centers[i], c)
+            end
             for i = 1, 4 do
                 link(centers[i], centers[i % 4 + 1])
                 link(centers[i], centers[5])
