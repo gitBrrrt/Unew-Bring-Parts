@@ -71,6 +71,8 @@ local function ForcePart(v)
        and v.Name ~= "Handle" then
         
         if v:IsDescendantOf(LocalPlayer.Character) then return end
+        if v:GetAttribute("ThreeBallPart") then return end
+        if v:FindFirstAncestor("ThreeBallsFolder") then return end
         
         for _, x in ipairs(v:GetChildren()) do
             if x:IsA("BodyMover") or x:IsA("RocketPropulsion") then
@@ -705,10 +707,366 @@ stopBtn.MouseButton1Click:Connect(function()
     updateStatus()
 end)
 
+-- ==================== 3 BALLS (отдельный GUI, незакрепленные детали) ====================
+local BALL_DISTANCE = 6
+
+local ballsActive = false
+local ballsFolder = nil
+local ballsConn = nil
+local controlledBalls = {}
+
+local function isCharacterPart(part)
+    local model = part:FindFirstAncestorOfClass("Model")
+    while model do
+        if model:FindFirstChildOfClass("Humanoid") then
+            return true
+        end
+        model = model.Parent and model.Parent:FindFirstAncestorOfClass("Model")
+    end
+    return false
+end
+
+local function isFreeUnanchored(part)
+    if not part:IsA("BasePart") then return false end
+    if part.Anchored then return false end
+    local asm = part.AssemblyRootPart
+    if asm and asm ~= part and asm.Anchored then return false end
+    if part.Name == "Handle" then return false end
+    if part:GetAttribute("ThreeBallPart") then return false end
+    if part:FindFirstAncestor("HerobrineBringFolder") then return false end
+    if part:FindFirstAncestor("ThreeBallsFolder") then return false end
+    if isCharacterPart(part) then return false end
+    local parent = part.Parent
+    if parent and (parent:FindFirstChildOfClass("Humanoid") or parent:FindFirstChild("Head")) then
+        return false
+    end
+    local maxAxis = math.max(part.Size.X, part.Size.Y, part.Size.Z)
+    if maxAxis < 0.45 or maxAxis > 16 then return false end
+    return true
+end
+
+local function collectUnanchored()
+    local list = {}
+    for _, inst in ipairs(Workspace:GetDescendants()) do
+        if isFreeUnanchored(inst) then
+            local vol = inst.Size.X * inst.Size.Y * inst.Size.Z
+            local score = vol
+            if inst:IsA("Part") and inst.Shape == Enum.PartType.Ball then
+                score = score * 0.2
+            end
+            table.insert(list, { part = inst, score = score })
+        end
+    end
+    table.sort(list, function(a, b)
+        return a.score < b.score
+    end)
+    return list
+end
+
+local function removeFromNetwork(part)
+    local net = getgenv().Network
+    if not net or not net.BaseParts then return end
+    for i = #net.BaseParts, 1, -1 do
+        if net.BaseParts[i] == part then
+            table.remove(net.BaseParts, i)
+        end
+    end
+end
+
+local function clearConstraints(part)
+    for _, child in ipairs(part:GetChildren()) do
+        if child.Name == "ThreeBallAtt" or child.Name == "ThreeBallAlign" or child.Name == "ThreeBallTorque" or child:IsA("BodyMover") or child:IsA("RocketPropulsion") or child:IsA("AlignPosition") or child:IsA("Torque") then
+            child:Destroy()
+        end
+    end
+end
+
+local function releaseBalls()
+    ballsActive = false
+    if ballsConn then
+        ballsConn:Disconnect()
+        ballsConn = nil
+    end
+    for _, item in ipairs(controlledBalls) do
+        local part = item.part
+        if part and part.Parent then
+            pcall(function()
+                part:SetAttribute("ThreeBallPart", nil)
+                clearConstraints(part)
+                if item.oldCollide ~= nil then
+                    part.CanCollide = item.oldCollide
+                end
+                if item.oldProperties ~= nil then
+                    part.CustomPhysicalProperties = item.oldProperties
+                end
+            end)
+        elseif part then
+            pcall(function()
+                part:SetAttribute("ThreeBallPart", nil)
+            end)
+        end
+        if part then
+            removeFromNetwork(part)
+        end
+    end
+    controlledBalls = {}
+    if ballsFolder then
+        ballsFolder:Destroy()
+        ballsFolder = nil
+    end
+end
+
+local function claimPart(part)
+    local oldCollide = part.CanCollide
+    local oldProperties = part.CustomPhysicalProperties
+
+    part:SetAttribute("ThreeBallPart", true)
+    removeFromNetwork(part)
+    clearConstraints(part)
+
+    part.CanCollide = false
+    part.CustomPhysicalProperties = PhysicalProperties.new(0.01, 0, 0, 0, 0)
+    pcall(function()
+        part.AssemblyLinearVelocity = Vector3.zero
+        part.AssemblyAngularVelocity = Vector3.zero
+    end)
+
+    local anchor = Instance.new("Part")
+    anchor.Name = "BallAnchor"
+    anchor.Anchored = true
+    anchor.CanCollide = false
+    anchor.CanTouch = false
+    anchor.CanQuery = false
+    anchor.Transparency = 1
+    anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+    anchor.Parent = ballsFolder
+
+    local anchorAtt = Instance.new("Attachment")
+    anchorAtt.Name = "OrbitTarget"
+    anchorAtt.Parent = anchor
+
+    local partAtt = Instance.new("Attachment")
+    partAtt.Name = "ThreeBallAtt"
+    partAtt.Parent = part
+
+    local align = Instance.new("AlignPosition")
+    align.Name = "ThreeBallAlign"
+    align.MaxForce = math.huge
+    align.MaxVelocity = math.huge
+    align.Responsiveness = 200
+    align.RigidityEnabled = true
+    align.Attachment0 = partAtt
+    align.Attachment1 = anchorAtt
+    align.Parent = part
+
+    local torque = Instance.new("Torque")
+    torque.Name = "ThreeBallTorque"
+    torque.Torque = Vector3.new(2500, 4000, 2500)
+    torque.Attachment0 = partAtt
+    torque.Parent = part
+
+    return {
+        part = part,
+        anchor = anchor,
+        oldCollide = oldCollide,
+        oldProperties = oldProperties,
+    }
+end
+
+local function handHeight(character, root, side)
+    local hand = character:FindFirstChild(side .. "Hand")
+    if hand and hand:IsA("BasePart") then
+        return hand.Position.Y - root.Position.Y
+    end
+    local arm = character:FindFirstChild(side .. " Arm")
+    if arm and arm:IsA("BasePart") then
+        return (arm.CFrame * CFrame.new(0, -1, 0)).Position.Y - root.Position.Y
+    end
+    local lower = character:FindFirstChild(side .. "LowerArm")
+    if lower and lower:IsA("BasePart") then
+        return lower.Position.Y - root.Position.Y
+    end
+    return 0.4
+end
+
+local function startBalls()
+    releaseBalls()
+
+    local character = LocalPlayer.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root then
+        return false, "character"
+    end
+
+    local found = collectUnanchored()
+    if #found < 3 then
+        return false, "parts"
+    end
+
+    ballsFolder = Instance.new("Folder")
+    ballsFolder.Name = "ThreeBallsFolder"
+    ballsFolder.Parent = Workspace
+
+    controlledBalls = {
+        claimPart(found[1].part),
+        claimPart(found[2].part),
+        claimPart(found[3].part),
+    }
+
+    ballsActive = true
+    local spin = 0
+
+    ballsConn = RunService.RenderStepped:Connect(function(dt)
+        if not ballsActive then return end
+
+        pcall(function()
+            sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
+            sethiddenproperty(LocalPlayer, "MaxSimulationRadius", math.huge)
+        end)
+
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local head = char and char:FindFirstChild("Head")
+        if not hrp then return end
+
+        spin += dt * 2.1
+        local right = hrp.CFrame.RightVector
+        local look = hrp.CFrame.LookVector
+        local leftY = handHeight(char, hrp, "Left")
+        local rightY = handHeight(char, hrp, "Right")
+        local headY = 5.2
+        if head and head:IsA("BasePart") then
+            headY = (head.Position.Y - hrp.Position.Y) + 2.4
+        end
+
+        local spots = {
+            { angle = spin + math.pi, height = leftY },
+            { angle = spin, height = rightY },
+            { angle = spin * 1.15 + math.pi * 0.5, height = headY },
+        }
+
+        for i, item in ipairs(controlledBalls) do
+            local part = item.part
+            local anchor = item.anchor
+            local spot = spots[i]
+            if part and part.Parent and anchor and anchor.Parent and spot then
+                local pos = hrp.Position
+                    + right * math.cos(spot.angle) * BALL_DISTANCE
+                    + look * math.sin(spot.angle) * BALL_DISTANCE
+                    + Vector3.new(0, spot.height, 0)
+                anchor.CFrame = CFrame.new(pos)
+                pcall(function()
+                    part.CFrame = CFrame.new(pos) * CFrame.Angles(spin * 1.6, spin + i, spin * 0.4)
+                    part.AssemblyLinearVelocity = Vector3.zero
+                    part.AssemblyAngularVelocity = Vector3.new(2, 5, 1)
+                end)
+            end
+        end
+    end)
+
+    return true
+end
+
+local ballsGui = Instance.new("ScreenGui")
+ballsGui.Name = "ThreeBallsGUI"
+ballsGui.ResetOnSpawn = false
+ballsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ballsGui.Parent = CoreGui
+
+local ballsFrame = Instance.new("Frame")
+ballsFrame.Size = UDim2.new(0, 210, 0, 118)
+ballsFrame.Position = UDim2.new(0.5, 120, 0.65, 0)
+ballsFrame.BackgroundColor3 = PURPLE
+ballsFrame.BackgroundTransparency = 0.1
+ballsFrame.BorderSizePixel = 0
+ballsFrame.Active = true
+ballsFrame.Draggable = true
+ballsFrame.Parent = ballsGui
+styleElement(ballsFrame)
+
+local ballsTitle = Instance.new("TextLabel")
+ballsTitle.Size = UDim2.new(1, -10, 0, 22)
+ballsTitle.Position = UDim2.new(0, 5, 0, 4)
+ballsTitle.BackgroundTransparency = 1
+ballsTitle.Text = "3 Balls"
+ballsTitle.TextColor3 = WHITE
+ballsTitle.TextSize = 14
+ballsTitle.Font = Enum.Font.GothamBold
+ballsTitle.Parent = ballsFrame
+
+local ballsHint = Instance.new("TextLabel")
+ballsHint.Size = UDim2.new(1, -16, 0, 28)
+ballsHint.Position = UDim2.new(0, 8, 0, 26)
+ballsHint.BackgroundTransparency = 1
+ballsHint.Text = "unanchored parts  ·  6 studs"
+ballsHint.TextColor3 = Color3.fromRGB(190, 180, 210)
+ballsHint.TextSize = 10
+ballsHint.Font = Enum.Font.Gotham
+ballsHint.TextWrapped = true
+ballsHint.Parent = ballsFrame
+
+local enterBallsBtn = Instance.new("TextButton")
+enterBallsBtn.Size = UDim2.new(1, -20, 0, 28)
+enterBallsBtn.Position = UDim2.new(0, 10, 0, 58)
+enterBallsBtn.Text = "Enter 3 Balls"
+enterBallsBtn.Parent = ballsFrame
+styleButton(enterBallsBtn)
+enterBallsBtn.BackgroundColor3 = Color3.fromRGB(70, 25, 90)
+
+local ballsStatus = Instance.new("TextLabel")
+ballsStatus.Size = UDim2.new(1, -10, 0, 14)
+ballsStatus.Position = UDim2.new(0, 5, 1, -18)
+ballsStatus.BackgroundTransparency = 1
+ballsStatus.Text = "Balls: Off"
+ballsStatus.TextColor3 = WHITE
+ballsStatus.TextSize = 11
+ballsStatus.Font = Enum.Font.Gotham
+ballsStatus.Parent = ballsFrame
+
+local function refreshBallsStatus(reason)
+    if reason == "character" then
+        ballsStatus.Text = "Balls: no character"
+        ballsStatus.TextColor3 = Color3.fromRGB(255, 160, 120)
+        enterBallsBtn.BackgroundColor3 = Color3.fromRGB(70, 25, 90)
+        return
+    end
+    if reason == "parts" then
+        ballsStatus.Text = "Need 3 unanchored"
+        ballsStatus.TextColor3 = Color3.fromRGB(255, 160, 120)
+        enterBallsBtn.BackgroundColor3 = Color3.fromRGB(70, 25, 90)
+        return
+    end
+    if ballsActive then
+        ballsStatus.Text = "Balls: On"
+        ballsStatus.TextColor3 = Color3.fromRGB(140, 255, 160)
+        enterBallsBtn.BackgroundColor3 = Color3.fromRGB(40, 90, 60)
+    else
+        ballsStatus.Text = "Balls: Off"
+        ballsStatus.TextColor3 = WHITE
+        enterBallsBtn.BackgroundColor3 = Color3.fromRGB(70, 25, 90)
+    end
+end
+
+enterBallsBtn.MouseButton1Click:Connect(function()
+    if ballsActive then
+        releaseBalls()
+        refreshBallsStatus(nil)
+        return
+    end
+    local ok, reason = startBalls()
+    if ok then
+        refreshBallsStatus(nil)
+    else
+        refreshBallsStatus(reason)
+    end
+end)
+
 UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if input.KeyCode == Enum.KeyCode.RightControl then
-        screenGui.Enabled = not screenGui.Enabled
+        local show = not screenGui.Enabled
+        screenGui.Enabled = show
+        ballsGui.Enabled = show
     end
 end)
 
