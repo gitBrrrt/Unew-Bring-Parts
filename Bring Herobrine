@@ -486,6 +486,7 @@ local function openDetail(player)
 end
 
 local function createOverhead(player)
+    do return end -- аватарки над головами убраны
     if player == LocalPlayer then return end
     if overheads[player] then overheads[player]:Destroy() end
 
@@ -665,18 +666,13 @@ styleElement(stopFrame)
 local stopWindowBtn = Instance.new("TextButton")
 stopWindowBtn.Size = UDim2.new(1, -12, 1, -12)
 stopWindowBtn.Position = UDim2.new(0, 6, 0, 6)
-stopWindowBtn.Text = "Stop Bring"
+stopWindowBtn.Text = "Stop Target"
 stopWindowBtn.Parent = stopFrame
 styleButton(stopWindowBtn)
 stopWindowBtn.BackgroundColor3 = Color3.fromRGB(90, 20, 40)
-stopWindowBtn.Activated:Connect(function()
-    StopBring()
-    updateStatus()
-end)
 
 -- Buttons
 function updateStatus()
-    stopFrame.Visible = blackHoleActive
     if autoTargetActive and targetPlayer then
         statusLabel.Text = "Server: " .. targetPlayer.Name
         statusLabel.TextColor3 = Color3.fromRGB(255, 200, 80)
@@ -735,15 +731,6 @@ targetServerBtn.MouseButton1Click:Connect(function()
     detailFrame.Visible = false
 end)
 
-targetBtn.MouseButton1Click:Connect(function()
-    if currentDetailPlayer then
-        autoTargetActive = false
-        SetTarget(currentDetailPlayer)
-        textBox.Text = currentDetailPlayer.Name
-        updateStatus()
-        detailFrame.Visible = false
-    end
-end)
 
 detailClose.Activated:Connect(function()
     detailFrame.Visible = false
@@ -1368,6 +1355,45 @@ doneBtn.MouseButton1Click:Connect(function()
         end
     end
     refreshBallsStatus(nil)
+end)
+
+-- треугольник: список игроков
+local playersBtn = Instance.new("TextButton")
+playersBtn.Size = UDim2.new(0, 26, 0, 22)
+playersBtn.Position = UDim2.new(1, -32, 0, 4)
+playersBtn.Text = "▼"
+playersBtn.Parent = ballsFrame
+styleButton(playersBtn)
+playersBtn.Activated:Connect(function()
+    listFrame.Visible = not listFrame.Visible
+    if listFrame.Visible then refreshList() end
+end)
+
+targetBtn.Activated:Connect(function()
+    local p = currentDetailPlayer
+    if not p or not p.Parent then return end
+    ballsTarget = p
+    ballsBox.Text = p.Name
+    detailFrame.Visible = false
+    if not ballsActive then
+        local ok, reason = startBalls()
+        if not ok then
+            ballsTarget = nil
+            refreshBallsStatus(reason)
+            return
+        end
+    end
+    refreshBallsStatus(nil)
+end)
+
+stopWindowBtn.Activated:Connect(function()
+    ballsTarget = nil -- шарики возвращаются ко мне
+    ballsBox.Text = ""
+    refreshBallsStatus(nil)
+end)
+
+RunService.Heartbeat:Connect(function()
+    stopFrame.Visible = ballsActive and ballsTarget ~= nil
 end)
 
 UserInputService.InputBegan:Connect(function(input, gp)
