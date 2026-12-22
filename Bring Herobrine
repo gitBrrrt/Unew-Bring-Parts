@@ -266,7 +266,6 @@ mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
 mainFrame.Draggable = true
 mainFrame.Parent = screenGui
-mainFrame.Visible = false -- главное окно убрано
 styleElement(mainFrame)
 
 local title = Instance.new("TextLabel")
@@ -666,13 +665,14 @@ styleElement(stopFrame)
 local stopWindowBtn = Instance.new("TextButton")
 stopWindowBtn.Size = UDim2.new(1, -12, 1, -12)
 stopWindowBtn.Position = UDim2.new(0, 6, 0, 6)
-stopWindowBtn.Text = "Stop Target"
+stopWindowBtn.Text = "Stop Bring"
 stopWindowBtn.Parent = stopFrame
 styleButton(stopWindowBtn)
 stopWindowBtn.BackgroundColor3 = Color3.fromRGB(90, 20, 40)
 
 -- Buttons
 function updateStatus()
+    stopFrame.Visible = blackHoleActive
     if autoTargetActive and targetPlayer then
         statusLabel.Text = "Server: " .. targetPlayer.Name
         statusLabel.TextColor3 = Color3.fromRGB(255, 200, 80)
@@ -741,27 +741,34 @@ stopBtn.MouseButton1Click:Connect(function()
     updateStatus()
 end)
 
--- ==================== 3 BALLS (отдельный GUI, незакрепленные детали) ====================
+targetBtn.Activated:Connect(function()
+    if not currentDetailPlayer or not currentDetailPlayer.Parent then return end
+    autoTargetActive = false
+    SetTarget(currentDetailPlayer)
+    textBox.Text = currentDetailPlayer.Name
+    detailFrame.Visible = false
+    updateStatus()
+end)
+
+stopWindowBtn.Activated:Connect(function()
+    StopBring()
+    updateStatus()
+end)
+
+-- ==================== МОДЕЛИ (незакрепленные детали) ====================
 local BALL_DISTANCE = 46
 local BALL_HEIGHT = 36 -- высота шарика над головой и под ногами
 local BALL_SPIN = 2 -- вращение шарика вокруг своей оси (радиан в секунду)
-local LINK_GAP = 3 -- не доходить до меня примерно на один шаг
 local LONG_RATIO = 3 -- во сколько раз длина больше ширины, чтобы деталь стала мостиком
-local LINK_SPEED = 10 -- до этой скорости палки строят лучи, выше возвращаются в шарики
 local SHORT_WIDTH = 1.5 -- "узкая" деталь: ширина не больше этой
-local BALL_COUNT = 6 -- 4 по кругу, 1 над головой, 1 под ногами (внутрь персонажа - только TPA-Me)
 local PULL_TIME = 0.5 -- сколько секунд сначала тянуть деталь к себе
 local BALL_SPEED = 30 -- студов в секунду по кругу
 
 local ballsActive = false
-local tpaMe = false -- TPA-Me: все детали внутрь моего персонажа
-local ballsTarget = nil -- nil = шарики вокруг меня
 local ballsFolder = nil
 local ballsConn = nil
 local ballsAddedConn = nil
 local controlledBalls = {}
-local ballsStatus
-local ballsHint
 
 local function isCharacterPart(part)
     local model = part:FindFirstAncestorOfClass("Model")
@@ -941,9 +948,9 @@ local function claimPart(part)
     }
 end
 
--- МОДЕЛИ: Magic / Number / Pattern
+-- МОДЕЛИ: Magic / Galax / Pattern
 local Model = { on = false, index = 1, cycle = 1, number = 1,
-    names = { "Magic", "Number", "Pattern" }, cycles = { 1, 1, 2 } }
+    names = { "Magic", "Galax", "Pattern" }, cycles = { 1, 2, 2 } }
 
 function Model.draw(items, move, hrp, spin)
     local k = BALL_DISTANCE / 46 -- кнопки distance меняют и размер модели
@@ -1007,30 +1014,32 @@ function Model.draw(items, move, hrp, spin)
         end
         sphere(big[1], top, math.clamp(math.sqrt(#big[1]) * 1.5, 6, 14))
         sphere(big[2], bottom, math.clamp(math.sqrt(#big[2]) * 1.5, 6, 14))
-    elseif Model.index == 2 then -- число 1..999 как на табло
-        local digits = tostring(Model.number)
-        local on = { ["0"] = "abcdef", ["1"] = "bc", ["2"] = "abged", ["3"] = "abgcd", ["4"] = "fgbc",
-            ["5"] = "afgcd", ["6"] = "afgedc", ["7"] = "abc", ["8"] = "abcdefg", ["9"] = "abfgcd" }
-        local shape = { a = { 0, 12, 6, 12 }, b = { 6, 12, 6, 6 }, c = { 6, 6, 6, 0 }, d = { 0, 0, 6, 0 },
-            e = { 0, 6, 0, 0 }, f = { 0, 12, 0, 6 }, g = { 0, 6, 6, 6 } }
-        local segments = {}
-        local left = -(#digits * 9 - 3) / 2
-        for n = 1, #digits do
-            for letter in string.gmatch(on[string.sub(digits, n, n)], ".") do
-                local s = shape[letter]
-                local x = left + (n - 1) * 9
-                table.insert(segments, {
-                    (front * CFrame.new((x + s[1]) * k, s[2] * k, 0)).Position,
-                    (front * CFrame.new((x + s[3]) * k, s[4] * k, 0)).Position })
-            end
+    elseif Model.index == 2 then -- Galax: пустой внутри шар + кольца
+        local center = (base * CFrame.new(0, 30 * k, -65 * k)).Position
+        local R = 16 * k
+        local tilt = CFrame.new(center) * base.Rotation * CFrame.Angles(0, 0, math.rad(-20)) -- наклон вправо
+        local rest = items
+        if Model.cycle == 1 then -- палка сверху и снизу шара
+            local up = tilt.UpVector
+            rest = lines(items, {
+                { center + up * R, center + up * (R + 16 * k) },
+                { center - up * R, center - up * (R + 16 * k) },
+            })
         end
-        for i, item in ipairs(items) do -- равномерно по всем отрезкам
-            local n = (i - 1) % #segments
-            local step = math.floor((i - 1) / #segments)
-            local count = math.floor((#items - 1 - n) / #segments) + 1
-            local seg = segments[n + 1]
-            local pos = seg[1]:Lerp(seg[2], (step + 0.5) / count)
-            move(item, pos, CFrame.lookAt(pos, seg[2]))
+        local ball, ring = {}, {}
+        local ringEvery = Model.cycle == 1 and 3 or 2
+        for i, item in ipairs(rest) do
+            table.insert(i % ringEvery == 0 and ring or ball, item)
+        end
+        sphere(ball, center, R) -- точки только на поверхности
+        -- цикл 1: одно кольцо в 20 от шара; цикл 2: кольца Сатурна
+        local radii = Model.cycle == 1 and { R + 20 * k } or { R + 7 * k, R + 11 * k, R + 18 * k }
+        local plane = Model.cycle == 1 and CFrame.new(center) or tilt
+        for i, item in ipairs(ring) do
+            local n = (i - 1) % #radii + 1
+            local perRing = math.ceil(#ring / #radii)
+            local a = math.floor((i - 1) / #radii) / perRing * math.pi * 2 + t
+            move(item, (plane * CFrame.new(math.cos(a) * radii[n], 0, math.sin(a) * radii[n])).Position)
         end
     else -- Pattern: 6 шаров, соединенных палками
         local c = hrp.Position
@@ -1135,20 +1144,10 @@ local function startBalls()
             sethiddenproperty(LocalPlayer, "MaxSimulationRadius", math.huge)
         end)
 
-        if ballsTarget and not ballsTarget.Parent then
-            ballsTarget = nil -- игрок вышел
-            ballsStatus.Text = "Balls: On"
-        end
-        local char = (ballsTarget or LocalPlayer).Character
+        local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         local head = char and char:FindFirstChild("Head")
         if not hrp then return end
-
-        -- высоты от центра персонажа (не дергаются от анимаций)
-        local humanoid = char:FindFirstChildOfClass("Humanoid")
-        local r6 = humanoid and humanoid.RigType == Enum.HumanoidRigType.R6
-        local shoulderY = r6 and 0.8 or 1.3
-        local headY = r6 and 1.5 or 2.2
 
         spin = (spin + dt * BALL_SPEED / BALL_DISTANCE) % (math.pi * 2)
         local count = #controlledBalls
@@ -1158,53 +1157,6 @@ local function startBalls()
         end)
         selfSpin = (selfSpin + dt * BALL_SPIN) % (math.pi * 2)
 
-        -- счетчик: сколько деталей взято и сколько реально под управлением
-        local owned = 0
-        if isnetworkowner then
-            for _, item in ipairs(controlledBalls) do
-                if item.part.Parent and isnetworkowner(item.part) then owned += 1 end
-            end
-            ballsHint.Text = "parts: " .. count .. "  ·  owned: " .. owned
-        else
-            ballsHint.Text = "parts: " .. count
-        end
-
-        -- где сейчас центры 6 шариков
-        local function ballCenter(ball)
-            if ball < 4 then
-                local angle = spin + ball * math.pi / 2
-                return hrp.Position + Vector3.new(
-                    math.cos(angle) * BALL_DISTANCE,
-                    shoulderY,
-                    math.sin(angle) * BALL_DISTANCE
-                )
-            elseif ball == 4 then
-                return hrp.Position + Vector3.new(0, BALL_HEIGHT, 0)
-            elseif ball == 6 then
-                return hrp.Position -- внутри персонажа
-            end
-            return hrp.Position - Vector3.new(0, BALL_HEIGHT, 0)
-        end
-
-        -- до speed 10 палки строят лучи; готовые лучи новых палок не берут
-        local linking = BALL_SPEED <= LINK_SPEED
-        local balls, links = {}, {}
-        local shorts = {}
-        for _, item in ipairs(controlledBalls) do
-            -- в лучи берем только детали под управлением, чтобы луч не был визуальным
-            local real = not isnetworkowner or (item.part.Parent and isnetworkowner(item.part))
-            if linking and real and item.long then
-                table.insert(links, item)
-            elseif linking and real and item.short then
-                table.insert(shorts, item)
-            else
-                table.insert(balls, item)
-            end
-        end
-        for _, item in ipairs(shorts) do -- сначала длинные, потом короткие
-            table.insert(links, item)
-        end
-
         local function move(item, pos, look)
             local part = item.part
             if not (part and part.Parent and item.anchor and item.anchor.Parent) then return end
@@ -1212,17 +1164,8 @@ local function startBalls()
                 local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
                 if me then pos = me.Position + Vector3.new(0, 6, 0) end
             end
-            local inside = false
-            if tpaMe then
-                local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                if me then pos, look, inside = me.Position, nil, true end
-            end
             item.anchor.CFrame = CFrame.new(pos)
             pcall(function()
-                -- мгновенный перенос только своих деталей, чтобы не было "визуала"
-                if inside and isnetworkowner and isnetworkowner(part) then
-                    part.CFrame = CFrame.new(pos)
-                end
                 item.mover.Position = pos
                 part.AssemblyLinearVelocity = getgenv().Network.Velocity
                 if look then
@@ -1235,440 +1178,84 @@ local function startBalls()
             end)
         end
 
-        -- размер шариков (6 групп)
-        local radius = math.clamp(math.sqrt(math.ceil(#balls / BALL_COUNT)) * 0.8, 2, 8)
-
-        if #links > 0 then
-            -- линии: от каждого шарика ко мне и между четырьмя боковыми
-            local segments = {}
-            local function toMe(ball)
-                local center = ballCenter(ball)
-                local dir = (center - hrp.Position).Unit
-                table.insert(segments, { center - dir * radius, hrp.Position + dir * LINK_GAP })
-            end
-            local function between(a, b)
-                local from, to = ballCenter(a), ballCenter(b)
-                local dir = (to - from).Unit
-                table.insert(segments, { from + dir * radius, to - dir * radius })
-            end
-            for ball = 0, 3 do toMe(ball) end
-            for ball = 0, 3 do between(ball, (ball + 1) % 4) end
-            toMe(4)
-            toMe(5)
-
-            -- ставим детали встык: заполнили один луч, начинаем следующий
-            local current, used = 1, 0
-            for _, item in ipairs(links) do
-                local segment = segments[current]
-                if segment then
-                    local from, to = segment[1], segment[2]
-                    local total = (to - from).Magnitude
-                    local along = math.max(math.min(used + item.length / 2, total - item.length / 2), 0)
-                    local pos = from + (to - from).Unit * along
-                    move(item, pos, CFrame.lookAt(pos, to))
-                    used += item.length
-                    if used >= total then
-                        current, used = current + 1, 0
-                    end
-                else
-                    table.insert(balls, item) -- все лучи готовы, лишние в шарики
-                end
-            end
-        end
-
-        if Model.on then
-            Model.draw(controlledBalls, move, hrp, spin)
-            return
-        end
-
-        local size = math.ceil(#balls / BALL_COUNT)
-        for i, item in ipairs(balls) do
-            local ball = (i - 1) % BALL_COUNT
-            local index = math.floor((i - 1) / BALL_COUNT)
-            local y = 1 - 2 * (index + 0.5) / size
-            local ring = math.sqrt(math.max(0, 1 - y * y))
-            local theta = index * 2.39996 + selfSpin
-            local offset = Vector3.new(math.cos(theta) * ring, y, math.sin(theta) * ring) * radius
-            move(item, ballCenter(ball) + offset)
-        end
-
+        Model.draw(controlledBalls, move, hrp, spin)
     end)
 
     return true
 end
 
+
+-- окно моделей
 local ballsGui = Instance.new("ScreenGui")
 ballsGui.Name = "ThreeBallsGUI"
 ballsGui.ResetOnSpawn = false
-ballsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ballsGui.Parent = CoreGui
 
-local ballsFrame = Instance.new("Frame")
-ballsFrame.Size = UDim2.new(0, 210, 0, 262)
-ballsFrame.Position = UDim2.new(0.5, 120, 0.65, 0)
-ballsFrame.BackgroundColor3 = PURPLE
-ballsFrame.BackgroundTransparency = 0.1
-ballsFrame.BorderSizePixel = 0
-ballsFrame.Active = true
-ballsFrame.Draggable = true
-ballsFrame.Parent = ballsGui
-styleElement(ballsFrame)
-
-local ballsTitle = Instance.new("TextLabel")
-ballsTitle.Size = UDim2.new(1, -10, 0, 22)
-ballsTitle.Position = UDim2.new(0, 5, 0, 4)
-ballsTitle.BackgroundTransparency = 1
-ballsTitle.Text = "3 Balls"
-ballsTitle.TextColor3 = WHITE
-ballsTitle.TextSize = 14
-ballsTitle.Font = Enum.Font.GothamBold
-ballsTitle.Parent = ballsFrame
-
-ballsHint = Instance.new("TextLabel")
-ballsHint.Size = UDim2.new(1, -16, 0, 28)
-ballsHint.Position = UDim2.new(0, 8, 0, 26)
-ballsHint.BackgroundTransparency = 1
-ballsHint.Text = "all unanchored parts  ·  46 studs"
-ballsHint.TextColor3 = Color3.fromRGB(190, 180, 210)
-ballsHint.TextSize = 10
-ballsHint.Font = Enum.Font.Gotham
-ballsHint.TextWrapped = true
-ballsHint.Parent = ballsFrame
-
-local enterBallsBtn = Instance.new("TextButton")
-enterBallsBtn.Size = UDim2.new(1, -20, 0, 28)
-enterBallsBtn.Position = UDim2.new(0, 10, 0, 88)
-enterBallsBtn.Text = "Enter 3 Balls"
-enterBallsBtn.Parent = ballsFrame
-styleButton(enterBallsBtn)
-enterBallsBtn.BackgroundColor3 = Color3.fromRGB(70, 25, 90)
-
-ballsStatus = Instance.new("TextLabel")
-ballsStatus.Size = UDim2.new(1, -10, 0, 14)
-ballsStatus.Position = UDim2.new(0, 5, 1, -18)
-ballsStatus.BackgroundTransparency = 1
-ballsStatus.Text = "Balls: Off"
-ballsStatus.TextColor3 = WHITE
-ballsStatus.TextSize = 11
-ballsStatus.Font = Enum.Font.Gotham
-ballsStatus.Parent = ballsFrame
-
--- Поле ника + Done
-local ballsBox = Instance.new("TextBox")
-ballsBox.Size = UDim2.new(0, 135, 0, 26)
-ballsBox.Position = UDim2.new(0, 10, 0, 56)
-ballsBox.BackgroundColor3 = Color3.fromRGB(25, 10, 40)
-ballsBox.BorderSizePixel = 0
-ballsBox.Text = ""
-ballsBox.PlaceholderText = "nickname"
-ballsBox.TextColor3 = WHITE
-ballsBox.PlaceholderColor3 = Color3.fromRGB(150, 150, 160)
-ballsBox.TextSize = 11
-ballsBox.Font = Enum.Font.Gotham
-ballsBox.ClearTextOnFocus = true -- нажал на поле снова, ник пропал
-ballsBox.Parent = ballsFrame
-local boxStroke = Instance.new("UIStroke")
-boxStroke.Color = WHITE
-boxStroke.Thickness = 1.3
-boxStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-boxStroke.Parent = ballsBox
-
-local doneBtn = Instance.new("TextButton")
-doneBtn.Size = UDim2.new(0, 48, 0, 26)
-doneBtn.Position = UDim2.new(0, 152, 0, 56)
-doneBtn.Text = "Done"
-doneBtn.Parent = ballsFrame
-styleButton(doneBtn)
-
-local function findByPrefix(text)
-    if #text < 3 then return nil end
-    local lower = string.lower(text)
-    for _, field in ipairs({ "Name", "DisplayName" }) do
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LocalPlayer and string.sub(string.lower(p[field]), 1, #lower) == lower then
-                return p
-            end
-        end
-    end
-    return nil
-end
-
-ballsBox:GetPropertyChangedSignal("Text"):Connect(function()
-    local p = findByPrefix(ballsBox.Text)
-    if p and ballsBox.Text ~= p.Name then
-        ballsBox.Text = p.Name
-        ballsBox.CursorPosition = #p.Name + 1
-    end
-end)
-
--- ряд "-  значение  +"
-local function makeAdjustRow(y, getText, change)
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(0, 84, 0, 22)
-    label.Position = UDim2.new(0, 182, 0, y)
-    label.BackgroundTransparency = 1
-    label.TextColor3 = WHITE
-    label.TextSize = 11
-    label.Font = Enum.Font.GothamBold
-    label.Text = getText()
-    label.Parent = ballsFrame
-
-    for _, info in ipairs({ { "-", UDim2.new(0, 154, 0, y), -1 }, { "+", UDim2.new(0, 268, 0, y), 1 } }) do
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(0, 26, 0, 22)
-        btn.Position = info[2]
-        btn.Text = info[1]
-        btn.Parent = ballsFrame
-        styleButton(btn)
-        btn.TextSize = 16
-        btn.Activated:Connect(function()
-            change(info[3])
-            label.Text = getText()
-        end)
-    end
-end
-
-makeAdjustRow(25, function()
-    return "distance: " .. BALL_DISTANCE
-end, function(dir)
-    BALL_DISTANCE = math.clamp(BALL_DISTANCE + dir * 5, 6, 101)
-    BALL_HEIGHT = math.clamp(BALL_HEIGHT + dir * 5, 6, 91)
-end)
-
-makeAdjustRow(51, function()
-    return "speed: " .. BALL_SPEED
-end, function(dir)
-    BALL_SPEED = math.clamp(BALL_SPEED + dir * 10, 0, 200)
-end)
-
-makeAdjustRow(77, function()
-    return "spin: " .. BALL_SPIN
-end, function(dir)
-    BALL_SPIN = math.clamp(BALL_SPIN + dir, 0, 20)
-end)
-
-local function refreshBallsStatus(reason)
-    if reason == "character" then
-        ballsStatus.Text = "Balls: no character"
-        ballsStatus.TextColor3 = Color3.fromRGB(255, 160, 120)
-        enterBallsBtn.BackgroundColor3 = Color3.fromRGB(70, 25, 90)
-        return
-    end
-    if reason == "parts" then
-        ballsStatus.Text = "No unanchored parts"
-        ballsStatus.TextColor3 = Color3.fromRGB(255, 160, 120)
-        enterBallsBtn.BackgroundColor3 = Color3.fromRGB(70, 25, 90)
-        return
-    end
-    if ballsActive then
-        ballsStatus.Text = ballsTarget and ("Balls: " .. ballsTarget.Name) or "Balls: On"
-        ballsStatus.TextColor3 = Color3.fromRGB(140, 255, 160)
-        enterBallsBtn.BackgroundColor3 = Color3.fromRGB(40, 90, 60)
-    else
-        ballsStatus.Text = "Balls: Off"
-        ballsStatus.TextColor3 = WHITE
-        enterBallsBtn.BackgroundColor3 = Color3.fromRGB(70, 25, 90)
-    end
-end
-
-enterBallsBtn.MouseButton1Click:Connect(function()
-    -- шарики у игрока и поле пустое: вернуть их мне, не выключая
-    if ballsActive and ballsTarget and ballsBox.Text == "" then
-        ballsTarget = nil
-        refreshBallsStatus(nil)
-        return
-    end
-    if ballsActive then
-        releaseBalls()
-        ballsTarget = nil
-        refreshBallsStatus(nil)
-        return
-    end
-    local ok, reason = startBalls()
-    if ok then
-        refreshBallsStatus(nil)
-    else
-        refreshBallsStatus(reason)
-    end
-end)
-
-doneBtn.MouseButton1Click:Connect(function()
-    local p = nil
-    if ballsBox.Text ~= "" then
-        p = findByPrefix(ballsBox.Text)
-        if not p then
-            ballsStatus.Text = "Player not found"
-            ballsStatus.TextColor3 = Color3.fromRGB(255, 160, 120)
-            return
-        end
-    end
-    ballsTarget = p -- пустое поле = вернуть шарики себе
-    if not ballsActive then
-        local ok, reason = startBalls()
-        if not ok then
-            refreshBallsStatus(reason)
-            return
-        end
-    end
-    refreshBallsStatus(nil)
-end)
-
--- треугольник: список игроков
-local playersBtn = Instance.new("TextButton")
-playersBtn.Size = UDim2.new(0, 26, 0, 22)
-playersBtn.Position = UDim2.new(1, -32, 0, 4)
-playersBtn.Text = "▼"
-playersBtn.Parent = ballsFrame
-styleButton(playersBtn)
-playersBtn.Activated:Connect(function()
-    listFrame.Visible = not listFrame.Visible
-    if listFrame.Visible then refreshList() end
-end)
-
-targetBtn.Activated:Connect(function()
-    local p = currentDetailPlayer
-    if not p or not p.Parent then return end
-    ballsTarget = p
-    ballsBox.Text = p.Name
-    detailFrame.Visible = false
-    if not ballsActive then
-        local ok, reason = startBalls()
-        if not ok then
-            ballsTarget = nil
-            refreshBallsStatus(reason)
-            return
-        end
-    end
-    refreshBallsStatus(nil)
-end)
-
-stopWindowBtn.Activated:Connect(function()
-    ballsTarget = nil -- шарики возвращаются ко мне
-    ballsBox.Text = ""
-    refreshBallsStatus(nil)
-end)
-
-RunService.Heartbeat:Connect(function()
-    stopFrame.Visible = ballsActive and ballsTarget ~= nil
-end)
-
--- переключатель TPA-Me
-local tpaBtn = Instance.new("TextButton")
-tpaBtn.Size = UDim2.new(1, -20, 0, 26)
-tpaBtn.Position = UDim2.new(0, 10, 0, 214)
-tpaBtn.Text = "TPA-Me: off"
-tpaBtn.Parent = ballsFrame
-styleButton(tpaBtn)
-tpaBtn.Activated:Connect(function()
-    if not tpaMe and not ballsActive then
-        local ok, reason = startBalls()
-        if not ok then
-            refreshBallsStatus(reason)
-            return
-        end
-        refreshBallsStatus(nil)
-    end
-    tpaMe = not tpaMe
-    tpaBtn.Text = tpaMe and "TPA-Me: on" or "TPA-Me: off"
-    tpaBtn.BackgroundColor3 = tpaMe and Color3.fromRGB(40, 90, 60) or PURPLE
-end)
-
--- окно "3 Balls": в два раза ниже, две колонки
-ballsFrame.Size = UDim2.new(0, 300, 0, 130)
-ballsTitle.Size = UDim2.new(0, 70, 0, 18)
-ballsTitle.Position = UDim2.new(0, 6, 0, 3)
-ballsHint.Size = UDim2.new(0, 185, 0, 18)
-ballsHint.Position = UDim2.new(0, 78, 0, 3)
-ballsBox.Size = UDim2.new(0, 96, 0, 22)
-ballsBox.Position = UDim2.new(0, 6, 0, 25)
-doneBtn.Size = UDim2.new(0, 40, 0, 22)
-doneBtn.Position = UDim2.new(0, 106, 0, 25)
-enterBallsBtn.Size = UDim2.new(0, 140, 0, 22)
-enterBallsBtn.Position = UDim2.new(0, 6, 0, 51)
-tpaBtn.Size = UDim2.new(0, 140, 0, 22)
-tpaBtn.Position = UDim2.new(0, 6, 0, 77)
-playersBtn.Size = UDim2.new(0, 26, 0, 18)
-playersBtn.Position = UDim2.new(1, -32, 0, 3)
-
--- окно моделей
 do
-    local function frame(height, y)
-        local f = Instance.new("Frame")
-        f.Size = UDim2.new(0, 170, 0, height)
-        f.Position = UDim2.new(0.5, -200, 0.65, y)
-        f.Active = true
-        f.Draggable = true
-        f.Parent = ballsGui
-        styleElement(f)
-        f.BackgroundColor3 = PURPLE
-        return f
-    end
-    local function button(parent, text, x, y, w, action)
+    local window = Instance.new("Frame")
+    window.Size = UDim2.new(0, 170, 0, 92)
+    window.Position = UDim2.new(0.5, -290, 0.65, 0)
+    window.Active = true
+    window.Draggable = true
+    window.Parent = ballsGui
+    styleElement(window)
+
+    local function button(text, x, y, w, action)
         local b = Instance.new("TextButton")
         b.Size = UDim2.new(0, w, 0, 24)
         b.Position = UDim2.new(0, x, 0, y)
         b.Text = text
-        b.Parent = parent
+        b.Parent = window
         styleButton(b)
         b.Activated:Connect(action)
         return b
     end
 
-    local window = frame(92, 0)
-    local input = frame(36, -42)
-    input.Visible = false
-    local box = Instance.new("TextBox")
-    box.Size = UDim2.new(1, -12, 0, 24)
-    box.Position = UDim2.new(0, 6, 0, 6)
-    box.BackgroundColor3 = Color3.fromRGB(25, 10, 40)
-    box.TextColor3 = WHITE
-    box.Text = ""
-    box.PlaceholderText = "число 1-999"
-    box.Parent = input
-
     local onBtn, modelName, cycleName
     local function update()
         modelName.Text = Model.names[Model.index]
         cycleName.Text = "cycle " .. Model.cycle
-        onBtn.Text = Model.on and "Model: on" or "Model: off"
-        input.Visible = Model.on and Model.index == 2
+        onBtn.Text = ballsActive and "Model: on" or "Model: off"
     end
-    local function stepModel(dir)
-        Model.index = math.clamp(Model.index + dir, 1, 3)
-        Model.cycle = 1
-        update()
-    end
-    local function stepCycle(dir)
-        Model.cycle = math.clamp(Model.cycle + dir, 1, Model.cycles[Model.index])
+    local function step(dModel, dCycle)
+        if dModel ~= 0 then
+            Model.index = math.clamp(Model.index + dModel, 1, #Model.names)
+            Model.cycle = 1
+        end
+        Model.cycle = math.clamp(Model.cycle + dCycle, 1, Model.cycles[Model.index])
         update()
     end
 
-    onBtn = button(window, "", 6, 6, 158, function()
-        if not Model.on and not ballsActive then
-            local ok, reason = startBalls()
-            refreshBallsStatus(reason)
-            if not ok then return end
-        end
-        Model.on = not Model.on
+    onBtn = button("", 6, 6, 158, function()
+        if ballsActive then releaseBalls() else startBalls() end
         update()
     end)
-    button(window, "<", 6, 34, 28, function() stepModel(-1) end)
-    modelName = button(window, "", 38, 34, 94, function() end)
-    button(window, ">", 136, 34, 28, function() stepModel(1) end)
-    button(window, "<", 6, 62, 28, function() stepCycle(-1) end)
-    cycleName = button(window, "", 38, 62, 94, function() end)
-    button(window, ">", 136, 62, 28, function() stepCycle(1) end)
-
-    box.FocusLost:Connect(function()
-        local n = tonumber(box.Text)
-        if n and n >= 1 and n <= 999 and n % 1 == 0 then
-            Model.number = n
-        else
-            box.Text = tostring(Model.number)
-        end
-    end)
+    button("<", 6, 34, 28, function() step(-1, 0) end)
+    modelName = button("", 38, 34, 94, function() end)
+    button(">", 136, 34, 28, function() step(1, 0) end)
+    button("<", 6, 62, 28, function() step(0, -1) end)
+    cycleName = button("", 38, 62, 94, function() end)
+    button(">", 136, 62, 28, function() step(0, 1) end)
     update()
 end
+
+-- кнопка скрыть/показать главное окно
+local hideBtn = Instance.new("TextButton")
+hideBtn.Size = UDim2.new(0, 70, 0, 28)
+hideBtn.Position = UDim2.new(0, 10, 0.4, 0)
+hideBtn.Text = "Hide"
+hideBtn.Active = true
+hideBtn.Draggable = true
+hideBtn.Parent = screenGui
+styleButton(hideBtn)
+hideBtn.Activated:Connect(function()
+    mainFrame.Visible = not mainFrame.Visible
+    if not mainFrame.Visible then
+        listFrame.Visible = false
+        detailFrame.Visible = false
+    end
+    hideBtn.Text = mainFrame.Visible and "Hide" or "Show"
+end)
 
 UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
