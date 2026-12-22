@@ -726,8 +726,9 @@ stopBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ==================== 3 BALLS (отдельный GUI, незакрепленные детали) ====================
-local BALL_DISTANCE = 18
-local BALL_SPEED = 80 -- студов в секунду по кругу
+local BALL_DISTANCE = 36
+local PULL_TIME = 2 -- сколько секунд сначала тянуть деталь к себе
+local BALL_SPEED = 30 -- студов в секунду по кругу
 
 local ballsActive = false
 local ballsTarget = nil -- nil = шарики вокруг меня
@@ -736,6 +737,7 @@ local ballsConn = nil
 local ballsAddedConn = nil
 local controlledBalls = {}
 local ballsStatus
+local ballsHint
 
 local function isCharacterPart(part)
     local model = part:FindFirstAncestorOfClass("Model")
@@ -885,6 +887,7 @@ local function claimPart(part)
 
     return {
         part = part,
+        born = os.clock(),
         anchor = anchor,
         oldCollide = oldCollide,
         oldProperties = oldProperties,
@@ -901,28 +904,62 @@ local function startBalls()
     end
 
     local found = collectUnanchored()
-    if #found < 1 then
-        return false, "parts"
-    end
-
     ballsFolder = Instance.new("Folder")
     ballsFolder.Name = "ThreeBallsFolder"
     ballsFolder.Parent = Workspace
 
     controlledBalls = {}
+    local taken = {}
     for _, entry in ipairs(found) do
-        table.insert(controlledBalls, claimPart(entry.part))
+        local assembly = entry.part.AssemblyRootPart or entry.part
+        if not taken[assembly] then
+            taken[assembly] = true
+            table.insert(controlledBalls, claimPart(entry.part))
+        end
     end
 
     ballsActive = true
 
-    -- новые детали тоже забираем
-    ballsAddedConn = Workspace.DescendantAdded:Connect(function(inst)
-        task.defer(function()
-            if ballsActive and isFreeUnanchored(inst) then
-                table.insert(controlledBalls, claimPart(inst))
+    -- раз в 2 секунды ищем новые и открепившиеся детали и облетаем их
+    local myFolder = ballsFolder
+    local function running()
+        return ballsActive and ballsFolder == myFolder
+    end
+    task.spawn(function()
+        local queue = table.clone(controlledBalls)
+        while running() do
+            for _, entry in ipairs(collectUnanchored()) do
+                if not running() then return end
+                local assembly = entry.part.AssemblyRootPart or entry.part
+                if not taken[assembly] then
+                    taken[assembly] = true
+                    local item = claimPart(entry.part)
+                    table.insert(controlledBalls, item)
+                    table.insert(queue, item)
+                end
             end
-        end)
+
+            local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if me and #queue > 0 then
+                local home = me.CFrame
+                for _, item in ipairs(queue) do
+                    if not running() or not me.Parent then break end
+                    local part = item.part
+                    if part and part.Parent and not (isnetworkowner and isnetworkowner(part)) then
+                        me.CFrame = CFrame.new(part.Position + Vector3.new(0, 5, 0))
+                        me.AssemblyLinearVelocity = Vector3.zero
+                        task.wait(0.25)
+                        item.born = os.clock()
+                    end
+                end
+                if me.Parent then
+                    me.CFrame = home
+                    me.AssemblyLinearVelocity = Vector3.zero
+                end
+                queue = {}
+            end
+            task.wait(2)
+        end
     end)
 
     local spin = 0
@@ -953,6 +990,17 @@ local function startBalls()
         local heights = { 0, shoulderY, headY }
         local count = #controlledBalls
 
+        -- счетчик: сколько деталей взято и сколько реально под управлением
+        local owned = 0
+        if isnetworkowner then
+            for _, item in ipairs(controlledBalls) do
+                if item.part.Parent and isnetworkowner(item.part) then owned += 1 end
+            end
+            ballsHint.Text = "parts: " .. count .. "  ·  owned: " .. owned
+        else
+            ballsHint.Text = "parts: " .. count
+        end
+
         for i, item in ipairs(controlledBalls) do
             local part = item.part
             local anchor = item.anchor
@@ -963,6 +1011,11 @@ local function startBalls()
                     heights[(i % 3) + 1],
                     math.sin(angle) * BALL_DISTANCE
                 )
+                -- сначала к себе, чтобы игра отдала управление, потом в кольцо
+                if os.clock() - item.born < PULL_TIME then
+                    local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    if me then pos = me.Position + Vector3.new(0, 6, 0) end
+                end
                 anchor.CFrame = CFrame.new(pos)
                 pcall(function()
                     -- постоянная скорость держит сетевое владение деталью
@@ -1003,11 +1056,11 @@ ballsTitle.TextSize = 14
 ballsTitle.Font = Enum.Font.GothamBold
 ballsTitle.Parent = ballsFrame
 
-local ballsHint = Instance.new("TextLabel")
+ballsHint = Instance.new("TextLabel")
 ballsHint.Size = UDim2.new(1, -16, 0, 28)
 ballsHint.Position = UDim2.new(0, 8, 0, 26)
 ballsHint.BackgroundTransparency = 1
-ballsHint.Text = "all unanchored parts  ·  18 studs"
+ballsHint.Text = "all unanchored parts  ·  36 studs"
 ballsHint.TextColor3 = Color3.fromRGB(190, 180, 210)
 ballsHint.TextSize = 10
 ballsHint.Font = Enum.Font.Gotham
