@@ -246,7 +246,7 @@ end
 
 -- ==================== GUI ====================
 for _, old in ipairs(CoreGui:GetChildren()) do
-    if old.Name == "HerobrineBringGUI" or old.Name == "ThreeBallsGUI" then
+    if old.Name == "HerobrineBringGUI" or old.Name == "ThreeBallsGUI" or old.Name == "HerobrineHideGUI" then
         old:Destroy()
     end
 end
@@ -1018,7 +1018,7 @@ function Model.draw(items, move, hrp, spin)
         sphere(big[1], top, math.clamp(math.sqrt(#big[1]) * 1.5, 6, 14))
         sphere(big[2], bottom, math.clamp(math.sqrt(#big[2]) * 1.5, 6, 14))
     elseif Model.index == 2 then -- Galax: пустой внутри шар + кольца
-        local center = (base * CFrame.new(0, 30, -65)).Position -- шар всегда на месте
+        local center = hrp.Position -- центр шара в моем персонаже
         local R = 16
         local grow = Model.gap / 20 -- растут только кольца и палка
         local tilt = CFrame.new(center) * base.Rotation * CFrame.Angles(0, 0, math.rad(-20)) -- наклон вправо
@@ -1294,22 +1294,26 @@ do
     update()
 end
 
--- кнопка скрыть/показать главное окно
+-- кнопка скрыть/показать все окна (в своем слое, поверх остальных)
+local hideGui = Instance.new("ScreenGui")
+hideGui.Name = "HerobrineHideGUI"
+hideGui.ResetOnSpawn = false
+hideGui.DisplayOrder = 100
+hideGui.Parent = CoreGui
+
 local hideBtn = Instance.new("TextButton")
-hideBtn.Size = UDim2.new(0, 70, 0, 28)
+hideBtn.Size = UDim2.new(0, 70, 0, 32)
 hideBtn.Position = UDim2.new(0, 10, 0.4, 0)
 hideBtn.Text = "Hide"
-hideBtn.Active = true
-hideBtn.Draggable = true
-hideBtn.Parent = screenGui
+hideBtn.Parent = hideGui
 styleButton(hideBtn)
-hideBtn.Activated:Connect(function()
-    mainFrame.Visible = not mainFrame.Visible
-    if not mainFrame.Visible then
-        listFrame.Visible = false
-        detailFrame.Visible = false
-    end
-    hideBtn.Text = mainFrame.Visible and "Hide" or "Show"
+
+local hidden = false
+hideBtn.MouseButton1Click:Connect(function()
+    hidden = not hidden
+    screenGui.Enabled = not hidden
+    ballsGui.Enabled = not hidden
+    hideBtn.Text = hidden and "Show" or "Hide"
 end)
 
 UserInputService.InputBegan:Connect(function(input, gp)
@@ -1318,6 +1322,8 @@ UserInputService.InputBegan:Connect(function(input, gp)
         local show = not screenGui.Enabled
         screenGui.Enabled = show
         ballsGui.Enabled = show
+        hidden = not show
+        hideBtn.Text = show and "Hide" or "Show"
     end
 end)
 
