@@ -240,6 +240,12 @@ local function styleButton(btn)
 end
 
 -- ==================== GUI ====================
+for _, old in ipairs(CoreGui:GetChildren()) do
+    if old.Name == "HerobrineBringGUI" or old.Name == "ThreeBallsGUI" then
+        old:Destroy()
+    end
+end
+
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "HerobrineBringGUI"
 screenGui.ResetOnSpawn = false
@@ -399,10 +405,11 @@ detailFrame.Parent = screenGui
 styleElement(detailFrame)
 
 local detailClose = Instance.new("TextButton")
-detailClose.Size = UDim2.new(0, 22, 0, 22)
-detailClose.Position = UDim2.new(1, -28, 0, 4)
+detailClose.Size = UDim2.new(0, 32, 0, 32)
+detailClose.Position = UDim2.new(1, -36, 0, 4)
+detailClose.ZIndex = 10
 detailClose.Text = "X"
-detailClose.TextSize = 12
+detailClose.TextSize = 16
 detailClose.Parent = detailFrame
 styleButton(detailClose)
 
@@ -506,7 +513,11 @@ local function createOverhead(player)
         if ok and content then img.Image = content end
     end)
 
-    img.MouseButton1Click:Connect(function()
+    img.Activated:Connect(function()
+        if detailFrame.Visible and currentDetailPlayer == player then
+            detailFrame.Visible = false
+            return
+        end
         openDetail(player)
     end)
 
@@ -705,7 +716,7 @@ targetBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-detailClose.MouseButton1Click:Connect(function()
+detailClose.Activated:Connect(function()
     detailFrame.Visible = false
 end)
 
@@ -716,6 +727,7 @@ end)
 
 -- ==================== 3 BALLS (отдельный GUI, незакрепленные детали) ====================
 local BALL_DISTANCE = 18
+local BALL_SPEED = 80 -- студов в секунду по кругу
 
 local ballsActive = false
 local ballsTarget = nil -- nil = шарики вокруг меня
@@ -866,7 +878,7 @@ local function claimPart(part)
     align.MaxForce = math.huge
     align.MaxVelocity = math.huge
     align.Responsiveness = 200
-    align.RigidityEnabled = true
+    align.RigidityEnabled = false
     align.Attachment0 = partAtt
     align.Attachment1 = anchorAtt
     align.Parent = part
@@ -913,7 +925,8 @@ local function startBalls()
         end)
     end)
 
-    ballsConn = RunService.RenderStepped:Connect(function(dt)
+    local spin = 0
+    ballsConn = RunService.Heartbeat:Connect(function(dt)
         if not ballsActive then return end
 
         pcall(function()
@@ -936,22 +949,24 @@ local function startBalls()
         local shoulderY = r6 and 0.8 or 1.3
         local headY = r6 and 1.5 or 2.2
 
-        local right = hrp.CFrame.RightVector
-        local spots = {
-            -right * BALL_DISTANCE + Vector3.new(0, shoulderY, 0), -- левое плечо
-            right * BALL_DISTANCE + Vector3.new(0, shoulderY, 0),  -- правое плечо
-            Vector3.new(0, headY + 3, 0),                          -- над головой
-        }
+        spin = (spin + dt * BALL_SPEED / BALL_DISTANCE) % (math.pi * 2)
+        local heights = { 0, shoulderY, headY }
+        local count = #controlledBalls
 
         for i, item in ipairs(controlledBalls) do
             local part = item.part
             local anchor = item.anchor
             if part and part.Parent and anchor and anchor.Parent then
-                local pos = hrp.Position + spots[((i - 1) % 3) + 1]
+                local angle = spin + (i / count) * math.pi * 2
+                local pos = hrp.Position + Vector3.new(
+                    math.cos(angle) * BALL_DISTANCE,
+                    heights[(i % 3) + 1],
+                    math.sin(angle) * BALL_DISTANCE
+                )
                 anchor.CFrame = CFrame.new(pos)
                 pcall(function()
-                    part.CFrame = CFrame.new(pos)
-                    part.AssemblyLinearVelocity = Vector3.zero
+                    -- постоянная скорость держит сетевое владение деталью
+                    part.AssemblyLinearVelocity = getgenv().Network.Velocity
                     part.AssemblyAngularVelocity = Vector3.zero
                 end)
             end
