@@ -949,12 +949,15 @@ local function claimPart(part)
 end
 
 -- МОДЕЛИ: Magic / Galax / Pattern
-local Model = { on = false, index = 1, cycle = 1, number = 1,
+local Model = { on = false, index = 1, cycle = 1, number = 1, gap = 20, -- gap: расстояние колец Galax от шара
     names = { "Magic", "Galax", "Pattern" }, cycles = { 1, 2, 2 } }
 
 function Model.draw(items, move, hrp, spin)
     local k = BALL_DISTANCE / 46 -- кнопки distance меняют и размер модели
-    local t = os.clock() * BALL_SPIN * 0.3
+    local now = os.clock()
+    Model.angle = ((Model.angle or 0) + math.min(now - (Model.last or now), 0.1) * BALL_SPIN * 0.3) % (math.pi * 2000)
+    Model.last = now
+    local t = Model.angle
     local base = CFrame.lookAt(hrp.Position, hrp.Position + hrp.CFrame.LookVector * Vector3.new(1, 0, 1))
     local front = base * CFrame.new(0, 14 * k, -40 * k)
 
@@ -1015,15 +1018,16 @@ function Model.draw(items, move, hrp, spin)
         sphere(big[1], top, math.clamp(math.sqrt(#big[1]) * 1.5, 6, 14))
         sphere(big[2], bottom, math.clamp(math.sqrt(#big[2]) * 1.5, 6, 14))
     elseif Model.index == 2 then -- Galax: пустой внутри шар + кольца
-        local center = (base * CFrame.new(0, 30 * k, -65 * k)).Position
-        local R = 16 * k
+        local center = (base * CFrame.new(0, 30, -65)).Position -- шар всегда на месте
+        local R = 16
+        local grow = Model.gap / 20 -- растут только кольца и палка
         local tilt = CFrame.new(center) * base.Rotation * CFrame.Angles(0, 0, math.rad(-20)) -- наклон вправо
         local rest = items
         if Model.cycle == 1 then -- палка сверху и снизу шара
             local up = tilt.UpVector
             rest = lines(items, {
-                { center + up * R, center + up * (R + 16 * k) },
-                { center - up * R, center - up * (R + 16 * k) },
+                { center + up * R, center + up * (R + 16 * grow) },
+                { center - up * R, center - up * (R + 16 * grow) },
             })
         end
         local ball, ring = {}, {}
@@ -1033,7 +1037,7 @@ function Model.draw(items, move, hrp, spin)
         end
         sphere(ball, center, R) -- точки только на поверхности
         -- цикл 1: одно кольцо в 20 от шара; цикл 2: кольца Сатурна
-        local radii = Model.cycle == 1 and { R + 20 * k } or { R + 7 * k, R + 11 * k, R + 18 * k }
+        local radii = Model.cycle == 1 and { R + Model.gap } or { R + 7 * grow, R + 11 * grow, R + 18 * grow }
         local plane = Model.cycle == 1 and CFrame.new(center) or tilt
         for i, item in ipairs(ring) do
             local n = (i - 1) % #radii + 1
@@ -1193,7 +1197,7 @@ ballsGui.Parent = CoreGui
 
 do
     local window = Instance.new("Frame")
-    window.Size = UDim2.new(0, 170, 0, 92)
+    window.Size = UDim2.new(0, 170, 0, 148)
     window.Position = UDim2.new(0.5, -290, 0.65, 0)
     window.Active = true
     window.Draggable = true
@@ -1211,10 +1215,12 @@ do
         return b
     end
 
-    local onBtn, modelName, cycleName
+    local onBtn, modelName, cycleName, gapName, speedName
     local function update()
         modelName.Text = Model.names[Model.index]
         cycleName.Text = "cycle " .. Model.cycle
+        gapName.Text = "distance " .. (Model.index == 2 and Model.gap or BALL_DISTANCE)
+        speedName.Text = "speed " .. BALL_SPIN
         onBtn.Text = ballsActive and "Model: on" or "Model: off"
     end
     local function step(dModel, dCycle)
@@ -1236,6 +1242,55 @@ do
     button("<", 6, 62, 28, function() step(0, -1) end)
     cycleName = button("", 38, 62, 94, function() end)
     button(">", 136, 62, 28, function() step(0, 1) end)
+    -- нажатие = 1, удержание = повторять
+    local function hold(btn, action, accelerate)
+        local token = 0
+        local function stop() token += 1 end
+        btn.MouseButton1Down:Connect(function()
+            token += 1
+            local mine = token
+            action(1)
+            task.spawn(function()
+                task.wait(0.4)
+                local started = os.clock()
+                while mine == token and btn.Parent do
+                    local held = os.clock() - started
+                    local step = 1
+                    if accelerate and held > 2 then step = held > 5 and 100 or 10 end
+                    action(step)
+                    task.wait(0.06)
+                end
+            end)
+        end)
+        btn.MouseButton1Up:Connect(stop)
+        btn.MouseLeave:Connect(stop)
+        UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                stop()
+            end
+        end)
+    end
+
+    local function distance(delta)
+        if Model.index == 2 then
+            Model.gap = math.clamp(Model.gap + delta, 5, 300)
+        else
+            BALL_DISTANCE = math.clamp(BALL_DISTANCE + delta, 6, 300)
+        end
+        update()
+    end
+    local function speed(delta)
+        BALL_SPIN = math.clamp(BALL_SPIN + delta, 0, 5000)
+        BALL_SPEED = BALL_SPIN * 15 -- круг у Magic и Pattern
+        update()
+    end
+    local empty = function() end
+    gapName = button("", 38, 90, 94, empty)
+    speedName = button("", 38, 118, 94, empty)
+    hold(button("-", 6, 90, 28, empty), function() distance(-1) end)
+    hold(button("+", 136, 90, 28, empty), function() distance(1) end)
+    hold(button("-", 6, 118, 28, empty), function(step) speed(-step) end, true)
+    hold(button("+", 136, 118, 28, empty), function(step) speed(step) end, true)
     update()
 end
 
