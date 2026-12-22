@@ -755,10 +755,10 @@ stopBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ==================== 3 BALLS (отдельный GUI, незакрепленные детали) ====================
-local BALL_DISTANCE = 56
-local BALL_HEIGHT = 46 -- высота шарика над головой и под ногами
+local BALL_DISTANCE = 46
+local BALL_HEIGHT = 36 -- высота шарика над головой и под ногами
 local BALL_COUNT = 5 -- 3 по кругу, 1 над головой, 1 под ногами
-local PULL_TIME = 2 -- сколько секунд сначала тянуть деталь к себе
+local PULL_TIME = 0.5 -- сколько секунд сначала тянуть деталь к себе
 local BALL_SPEED = 30 -- студов в секунду по кругу
 
 local ballsActive = false
@@ -906,19 +906,19 @@ local function claimPart(part)
     partAtt.Name = "ThreeBallAtt"
     partAtt.Parent = part
 
-    local align = Instance.new("AlignPosition")
-    align.Name = "ThreeBallAlign"
-    align.MaxForce = math.huge
-    align.MaxVelocity = math.huge
-    align.Responsiveness = 200
-    align.RigidityEnabled = false
-    align.Attachment0 = partAtt
-    align.Attachment1 = anchorAtt
-    align.Parent = part
+    -- сильный захват (BodyPosition, как в telekinesis)
+    local mover = Instance.new("BodyPosition")
+    mover.Name = "ThreeBallMover"
+    mover.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+    mover.P = 25000
+    mover.D = 1000
+    mover.Position = part.Position
+    mover.Parent = part
 
     return {
         part = part,
         born = os.clock(),
+        mover = mover,
         anchor = anchor,
         oldCollide = oldCollide,
         oldProperties = oldProperties,
@@ -951,7 +951,7 @@ local function startBalls()
 
     ballsActive = true
 
-    -- раз в 2 секунды ищем новые и открепившиеся детали
+    -- два раза в секунду ищем новые и открепившиеся детали
     local myFolder = ballsFolder
     local function running()
         return ballsActive and ballsFolder == myFolder
@@ -968,7 +968,7 @@ local function startBalls()
                 end
             end
 
-            task.wait(2)
+            task.wait(0.5)
         end
     end)
 
@@ -1047,6 +1047,7 @@ local function startBalls()
                 end
                 anchor.CFrame = CFrame.new(pos)
                 pcall(function()
+                    item.mover.Position = pos
                     -- постоянная скорость держит сетевое владение деталью
                     part.AssemblyLinearVelocity = getgenv().Network.Velocity
                     part.AssemblyAngularVelocity = Vector3.zero
@@ -1089,7 +1090,7 @@ ballsHint = Instance.new("TextLabel")
 ballsHint.Size = UDim2.new(1, -16, 0, 28)
 ballsHint.Position = UDim2.new(0, 8, 0, 26)
 ballsHint.BackgroundTransparency = 1
-ballsHint.Text = "all unanchored parts  ·  56 studs"
+ballsHint.Text = "all unanchored parts  ·  46 studs"
 ballsHint.TextColor3 = Color3.fromRGB(190, 180, 210)
 ballsHint.TextSize = 10
 ballsHint.Font = Enum.Font.Gotham
