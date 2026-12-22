@@ -903,8 +903,8 @@ local function claimPart(part)
     local mover = Instance.new("BodyPosition")
     mover.Name = "ThreeBallMover"
     mover.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-    mover.P = 25000
-    mover.D = 1000
+    mover.P = 60000
+    mover.D = 1500
     mover.Position = part.Position
     mover.Parent = part
 
@@ -941,9 +941,9 @@ local function claimPart(part)
     }
 end
 
--- МОДЕЛИ: Galaxy / Number / Pattern
+-- МОДЕЛИ: Magic / Number / Pattern
 local Model = { on = false, index = 1, cycle = 1, number = 1,
-    names = { "Galaxy", "Number", "Pattern" }, cycles = { 3, 1, 2 } }
+    names = { "Magic", "Number", "Pattern" }, cycles = { 1, 1, 2 } }
 
 function Model.draw(items, move, hrp, spin)
     local k = BALL_DISTANCE / 46 -- кнопки distance меняют и размер модели
@@ -958,20 +958,6 @@ function Model.draw(items, move, hrp, spin)
             local a = i * 2.39996 + t
             move(item, center + Vector3.new(math.cos(a) * r, y, math.sin(a) * r) * radius)
         end
-    end
-    local function groups(shares)
-        local result, total, sum = {}, 0, 0
-        for g, share in ipairs(shares) do result[g] = {} total += share end
-        local g = 1
-        sum = shares[1]
-        for i, item in ipairs(items) do
-            while g < #shares and (i - 0.5) / #items > sum / total do
-                g += 1
-                sum += shares[g]
-            end
-            table.insert(result[g], item)
-        end
-        return result
     end
     -- палки встык по линиям, возвращает лишние детали
     local function lines(list, segments)
@@ -992,30 +978,35 @@ function Model.draw(items, move, hrp, spin)
         return rest
     end
 
-    if Model.index == 1 and Model.cycle == 1 then -- три звезды
-        local g = groups({ 6, 3, 1 })
-        sphere(g[1], front.Position, 10 * k)
-        sphere(g[2], (front * CFrame.new(22 * k, 0, 0)).Position, 6 * k)
-        sphere(g[3], (front * CFrame.new(-19 * k, 0, 0)).Position, 3 * k)
-    elseif Model.index == 1 and Model.cycle == 2 then -- Андромеда
-        local disk = front * CFrame.Angles(math.rad(55), 0, math.rad(20))
-        for i, item in ipairs(items) do
-            local f = i / #items
-            local arm = (i % 2) * math.pi
-            local r = (i % 4 == 0 and f * 5 or 4 + f * 26) * k
-            local a = arm + f * 7 + t * 0.5
-            move(item, (disk * CFrame.new(math.cos(a) * r, math.sin(i * 12.9) * 1.5 * k, math.sin(a) * r)).Position)
+    if Model.index == 1 then -- Magic: 10 шаров + 2 огромных, все соединены палками
+        local c = hrp.Position
+        local top = c + Vector3.new(0, BALL_HEIGHT, 0)
+        local bottom = c - Vector3.new(0, BALL_HEIGHT, 0)
+        local centers = {}
+        local segments = { { top, bottom } }
+        for i = 1, 10 do
+            local a = spin + i * math.pi / 5
+            centers[i] = c + Vector3.new(math.cos(a) * BALL_DISTANCE, 0, math.sin(a) * BALL_DISTANCE)
+            table.insert(segments, { centers[i], top })
+            table.insert(segments, { centers[i], bottom })
         end
-    elseif Model.index == 1 then -- солнечная система: солнце и 8 планет
-        local g = groups({ 30, 5, 5, 5, 5, 16, 8, 6, 6 })
-        local center = hrp.Position + Vector3.new(0, 24 * k, 0)
-        sphere(g[1], center, 9 * k)
-        for p = 1, 8 do
-            local orbit = (12 + p * 6) * k
-            local a = t * (2 / math.sqrt(p)) + p * 2.1
-            local radius = (p == 5 and 5 or 1.5) * k -- 5 = Юпитер
-            sphere(g[p + 1], center + Vector3.new(math.cos(a) * orbit, 0, math.sin(a) * orbit), radius)
+
+        local rest = lines(items, segments) -- палки в лучи, остальное в шары
+        local small, big = {}, { {}, {} }
+        for i, item in ipairs(rest) do
+            local slot = (i - 1) % 20 -- 10 мест маленьким шарам, по 5 огромным
+            if slot < 10 then
+                small[slot + 1] = small[slot + 1] or {}
+                table.insert(small[slot + 1], item)
+            else
+                table.insert(big[slot % 2 + 1], item)
+            end
         end
+        for i, part in pairs(small) do
+            sphere(part, centers[i], math.clamp(math.sqrt(#part) * 0.8, 1.5, 5))
+        end
+        sphere(big[1], top, math.clamp(math.sqrt(#big[1]) * 1.5, 6, 14))
+        sphere(big[2], bottom, math.clamp(math.sqrt(#big[2]) * 1.5, 6, 14))
     elseif Model.index == 2 then -- число 1..999 как на табло
         local digits = tostring(Model.number)
         local on = { ["0"] = "abcdef", ["1"] = "bc", ["2"] = "abged", ["3"] = "abgcd", ["4"] = "fgbc",
@@ -1158,6 +1149,10 @@ local function startBalls()
 
         spin = (spin + dt * BALL_SPEED / BALL_DISTANCE) % (math.pi * 2)
         local count = #controlledBalls
+        -- каждый кадр держим большой радиус симуляции (если исполнитель умеет)
+        pcall(function()
+            sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
+        end)
         selfSpin = (selfSpin + dt * BALL_SPIN) % (math.pi * 2)
 
         -- счетчик: сколько деталей взято и сколько реально под управлением
