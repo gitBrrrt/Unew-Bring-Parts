@@ -131,6 +131,11 @@ local function StopBring()
     if DescendantAddedConnection then DescendantAddedConnection:Disconnect() DescendantAddedConnection = nil end
     if CharacterAddedConnection then CharacterAddedConnection:Disconnect() CharacterAddedConnection = nil end
     if DiedConnection then DiedConnection:Disconnect() DiedConnection = nil end
+    for _, part in ipairs(getgenv().Network.BaseParts) do
+        for _, child in ipairs(part:GetChildren()) do
+            if child:IsA("AlignPosition") or child:IsA("Torque") then child:Destroy() end
+        end
+    end
     getgenv().Network.BaseParts = {}
     targetPlayer = nil
     humanoidRootPart = nil
@@ -261,6 +266,7 @@ mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
 mainFrame.Draggable = true
 mainFrame.Parent = screenGui
+mainFrame.Visible = false -- главное окно убрано
 styleElement(mainFrame)
 
 local title = Instance.new("TextLabel")
@@ -646,8 +652,31 @@ textBox:GetPropertyChangedSignal("Text"):Connect(function()
     end
 end)
 
+-- Маленькое окно с кнопкой Stop Bring
+local stopFrame = Instance.new("Frame")
+stopFrame.Size = UDim2.new(0, 150, 0, 42)
+stopFrame.Position = UDim2.new(0.5, -75, 0.8, 0)
+stopFrame.Visible = false
+stopFrame.Active = true
+stopFrame.Draggable = true
+stopFrame.Parent = screenGui
+styleElement(stopFrame)
+
+local stopWindowBtn = Instance.new("TextButton")
+stopWindowBtn.Size = UDim2.new(1, -12, 1, -12)
+stopWindowBtn.Position = UDim2.new(0, 6, 0, 6)
+stopWindowBtn.Text = "Stop Bring"
+stopWindowBtn.Parent = stopFrame
+styleButton(stopWindowBtn)
+stopWindowBtn.BackgroundColor3 = Color3.fromRGB(90, 20, 40)
+stopWindowBtn.Activated:Connect(function()
+    StopBring()
+    updateStatus()
+end)
+
 -- Buttons
 function updateStatus()
+    stopFrame.Visible = blackHoleActive
     if autoTargetActive and targetPlayer then
         statusLabel.Text = "Server: " .. targetPlayer.Name
         statusLabel.TextColor3 = Color3.fromRGB(255, 200, 80)
@@ -726,8 +755,9 @@ stopBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ==================== 3 BALLS (отдельный GUI, незакрепленные детали) ====================
-local BALL_DISTANCE = 36
-local BALL_COUNT = 3 -- сколько шариков собрать из деталей (1 = один большой)
+local BALL_DISTANCE = 56
+local BALL_HEIGHT = 46 -- высота шарика над головой и под ногами
+local BALL_COUNT = 5 -- 3 по кругу, 1 над головой, 1 под ногами
 local PULL_TIME = 2 -- сколько секунд сначала тянуть деталь к себе
 local BALL_SPEED = 30 -- студов в секунду по кругу
 
@@ -967,7 +997,6 @@ local function startBalls()
         local headY = r6 and 1.5 or 2.2
 
         spin = (spin + dt * BALL_SPEED / BALL_DISTANCE) % (math.pi * 2)
-        local heights = { 0, shoulderY, headY }
         local count = #controlledBalls
 
         -- счетчик: сколько деталей взято и сколько реально под управлением
@@ -996,12 +1025,20 @@ local function startBalls()
                 local theta = index * 2.39996 + spin * 3
                 local offset = Vector3.new(math.cos(theta) * ring, y, math.sin(theta) * ring) * radius
 
-                local angle = spin + ball / BALL_COUNT * math.pi * 2
-                local center = hrp.Position + Vector3.new(
-                    math.cos(angle) * BALL_DISTANCE,
-                    math.max(heights[(ball % 3) + 1], radius),
-                    math.sin(angle) * BALL_DISTANCE
-                )
+                -- 0, 1, 2 крутятся по кругу, 3 над головой, 4 под ногами
+                local center
+                if ball < 3 then
+                    local angle = spin + ball * math.pi * 2 / 3
+                    center = hrp.Position + Vector3.new(
+                        math.cos(angle) * BALL_DISTANCE,
+                        shoulderY,
+                        math.sin(angle) * BALL_DISTANCE
+                    )
+                elseif ball == 3 then
+                    center = hrp.Position + Vector3.new(0, BALL_HEIGHT, 0)
+                else
+                    center = hrp.Position - Vector3.new(0, BALL_HEIGHT, 0)
+                end
                 local pos = center + offset
                 -- сначала к себе, чтобы игра отдала управление, потом в кольцо
                 if os.clock() - item.born < PULL_TIME then
@@ -1052,7 +1089,7 @@ ballsHint = Instance.new("TextLabel")
 ballsHint.Size = UDim2.new(1, -16, 0, 28)
 ballsHint.Position = UDim2.new(0, 8, 0, 26)
 ballsHint.BackgroundTransparency = 1
-ballsHint.Text = "all unanchored parts  ·  36 studs"
+ballsHint.Text = "all unanchored parts  ·  56 studs"
 ballsHint.TextColor3 = Color3.fromRGB(190, 180, 210)
 ballsHint.TextSize = 10
 ballsHint.Font = Enum.Font.Gotham
