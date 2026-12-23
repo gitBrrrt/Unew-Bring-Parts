@@ -189,6 +189,18 @@ local function SetTarget(player)
     end
 
     if not blackHoleActive then StartBring() end
+
+    -- При таргете: маленький шарик летит внутрь цели на бешеной скорости
+    if ballsActive then
+        BALL_SPIN = 1500000
+        BALL_SPEED = BALL_SPIN * 15
+        BALL_DISTANCE = 3
+        BALL_HEIGHT = 0
+        Model.index = 1
+        Model.cycle = 1
+        if speedBox then speedBox.Text = tostring(BALL_SPIN) end
+        if distanceBox then distanceBox.Text = tostring(BALL_DISTANCE) end
+    end
 end
 
 local function StartTargetServer()
@@ -278,7 +290,6 @@ title.TextSize = 14
 title.Font = Enum.Font.GothamBold
 title.Parent = mainFrame
 
--- Поле + квадратик
 local textBox = Instance.new("TextBox")
 textBox.Size = UDim2.new(0, 145, 0, 26)
 textBox.Position = UDim2.new(0, 10, 0, 32)
@@ -485,7 +496,7 @@ local function openDetail(player)
 end
 
 local function createOverhead(player)
-    do return end -- аватарки над головами убраны
+    do return end
     if player == LocalPlayer then return end
     if overheads[player] then overheads[player]:Destroy() end
 
@@ -731,7 +742,6 @@ targetServerBtn.MouseButton1Click:Connect(function()
     detailFrame.Visible = false
 end)
 
-
 detailClose.Activated:Connect(function()
     detailFrame.Visible = false
 end)
@@ -755,20 +765,21 @@ stopWindowBtn.Activated:Connect(function()
     updateStatus()
 end)
 
--- ==================== МОДЕЛИ (незакрепленные детали) ====================
+-- ==================== МОДЕЛИ ====================
 local BALL_DISTANCE = 46
-local BALL_HEIGHT = 36 -- высота шарика над головой и под ногами
-local BALL_SPIN = 2 -- вращение шарика вокруг своей оси (радиан в секунду)
-local LONG_RATIO = 3 -- во сколько раз длина больше ширины, чтобы деталь стала мостиком
-local SHORT_WIDTH = 1.5 -- "узкая" деталь: ширина не больше этой
-local PULL_TIME = 0.5 -- сколько секунд сначала тянуть деталь к себе
-local BALL_SPEED = 30 -- студов в секунду по кругу
+local BALL_HEIGHT = 36
+local BALL_SPIN = 2
+local LONG_RATIO = 3
+local SHORT_WIDTH = 1.5
+local PULL_TIME = 0.5
+local BALL_SPEED = 30
 
 local ballsActive = false
 local ballsFolder = nil
 local ballsConn = nil
 local ballsAddedConn = nil
 local controlledBalls = {}
+local distanceBox, speedBox
 
 local function isCharacterPart(part)
     local model = part:FindFirstAncestorOfClass("Model")
@@ -906,7 +917,6 @@ local function claimPart(part)
     partAtt.Name = "ThreeBallAtt"
     partAtt.Parent = part
 
-    -- сильный захват (BodyPosition, как в telekinesis)
     local mover = Instance.new("BodyPosition")
     mover.Name = "ThreeBallMover"
     mover.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
@@ -919,7 +929,7 @@ local function claimPart(part)
     local dims = { size.X, size.Y, size.Z }
     table.sort(dims)
     local long = dims[3] >= dims[2] * LONG_RATIO
-    local turn = CFrame.new() -- поворот, чтобы длинная сторона легла вдоль линии
+    local turn = CFrame.new()
     if size.X == dims[3] then
         turn = CFrame.Angles(0, math.pi / 2, 0)
     elseif size.Y == dims[3] then
@@ -949,11 +959,11 @@ local function claimPart(part)
 end
 
 -- МОДЕЛИ: Magic / Galax / Pattern
-local Model = { on = false, index = 1, cycle = 1, number = 1, gap = 20, -- gap: расстояние колец Galax от шара
+local Model = { on = false, index = 1, cycle = 1, number = 1, gap = 20,
     names = { "Magic", "Galax", "Pattern" }, cycles = { 1, 2, 2 } }
 
 function Model.draw(items, move, hrp, spin)
-    local k = BALL_DISTANCE / 46 -- кнопки distance меняют и размер модели
+    local k = BALL_DISTANCE / 46
     local now = os.clock()
     Model.angle = ((Model.angle or 0) + math.min(now - (Model.last or now), 0.1) * BALL_SPIN * 0.3) % (math.pi * 2000)
     Model.last = now
@@ -969,7 +979,7 @@ function Model.draw(items, move, hrp, spin)
             move(item, center + Vector3.new(math.cos(a) * r, y, math.sin(a) * r) * radius)
         end
     end
-    -- палки встык по линиям, возвращает лишние детали
+
     local function lines(list, segments)
         local rest, current, used = {}, 1, 0
         for _, item in ipairs(list) do
@@ -988,7 +998,7 @@ function Model.draw(items, move, hrp, spin)
         return rest
     end
 
-    if Model.index == 1 then -- Magic: 10 шаров + 2 огромных, все соединены палками
+    if Model.index == 1 then -- Magic
         local c = hrp.Position
         local top = c + Vector3.new(0, BALL_HEIGHT, 0)
         local bottom = c - Vector3.new(0, BALL_HEIGHT, 0)
@@ -1001,10 +1011,10 @@ function Model.draw(items, move, hrp, spin)
             table.insert(segments, { centers[i], bottom })
         end
 
-        local rest = lines(items, segments) -- палки в лучи, остальное в шары
+        local rest = lines(items, segments)
         local small, big = {}, { {}, {} }
         for i, item in ipairs(rest) do
-            local slot = (i - 1) % 20 -- 10 мест маленьким шарам, по 5 огромным
+            local slot = (i - 1) % 20
             if slot < 10 then
                 small[slot + 1] = small[slot + 1] or {}
                 table.insert(small[slot + 1], item)
@@ -1017,13 +1027,13 @@ function Model.draw(items, move, hrp, spin)
         end
         sphere(big[1], top, math.clamp(math.sqrt(#big[1]) * 1.5, 6, 14))
         sphere(big[2], bottom, math.clamp(math.sqrt(#big[2]) * 1.5, 6, 14))
-    elseif Model.index == 2 then -- Galax: пустой внутри шар + кольца
-        local center = hrp.Position -- центр шара в моем персонаже
+    elseif Model.index == 2 then -- Galax
+        local center = hrp.Position
         local R = 16
-        local grow = Model.gap / 20 -- растут только кольца и палка
-        local tilt = CFrame.new(center) * base.Rotation * CFrame.Angles(0, 0, math.rad(-20)) -- наклон вправо
+        local grow = Model.gap / 20
+        local tilt = CFrame.new(center) * base.Rotation * CFrame.Angles(0, 0, math.rad(-20))
         local rest = items
-        if Model.cycle == 1 then -- палка сверху и снизу шара
+        if Model.cycle == 1 then
             local up = tilt.UpVector
             rest = lines(items, {
                 { center + up * R, center + up * (R + 16 * grow) },
@@ -1035,8 +1045,7 @@ function Model.draw(items, move, hrp, spin)
         for i, item in ipairs(rest) do
             table.insert(i % ringEvery == 0 and ring or ball, item)
         end
-        sphere(ball, center, R) -- точки только на поверхности
-        -- цикл 1: одно кольцо в 20 от шара; цикл 2: кольца Сатурна
+        sphere(ball, center, R)
         local radii = Model.cycle == 1 and { R + Model.gap } or { R + 7 * grow, R + 11 * grow, R + 18 * grow }
         local plane = Model.cycle == 1 and CFrame.new(center) or tilt
         for i, item in ipairs(ring) do
@@ -1045,7 +1054,7 @@ function Model.draw(items, move, hrp, spin)
             local a = math.floor((i - 1) / #radii) / perRing * math.pi * 2 + t
             move(item, (plane * CFrame.new(math.cos(a) * radii[n], 0, math.sin(a) * radii[n])).Position)
         end
-    else -- Pattern: 6 шаров, соединенных палками
+    else -- Pattern
         local c = hrp.Position
         local function around(angle, radius)
             return c + Vector3.new(math.cos(angle) * radius, 1, math.sin(angle) * radius)
@@ -1058,7 +1067,7 @@ function Model.draw(items, move, hrp, spin)
             table.insert(segments, { a, b })
         end
         if Model.cycle == 1 then
-            for i = 1, 6 do -- сначала палки от всех шаров в моего персонажа
+            for i = 1, 6 do
                 link(centers[i], c)
             end
             for i = 1, 4 do
@@ -1066,7 +1075,7 @@ function Model.draw(items, move, hrp, spin)
                 link(centers[i], centers[5])
                 link(centers[i], centers[6])
             end
-        else -- круг, шары, еще круг
+        else
             local inner, outer = BALL_DISTANCE * 0.4, BALL_DISTANCE * 1.5
             for i = 1, 4 do
                 local a = spin + i * math.pi / 2
@@ -1117,7 +1126,6 @@ local function startBalls()
 
     ballsActive = true
 
-    -- два раза в секунду ищем новые и открепившиеся детали
     local myFolder = ballsFolder
     local function running()
         return ballsActive and ballsFolder == myFolder
@@ -1133,7 +1141,6 @@ local function startBalls()
                     table.insert(controlledBalls, item)
                 end
             end
-
             task.wait(0.5)
         end
     end)
@@ -1148,17 +1155,18 @@ local function startBalls()
             sethiddenproperty(LocalPlayer, "MaxSimulationRadius", math.huge)
         end)
 
-        local char = LocalPlayer.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        local head = char and char:FindFirstChild("Head")
+        -- Главное изменение: если есть таргет — шарик идёт на него
+        local hrp = nil
+        if targetPlayer and targetPlayer.Character then
+            hrp = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+        end
+        if not hrp then
+            local char = LocalPlayer.Character
+            hrp = char and char:FindFirstChild("HumanoidRootPart")
+        end
         if not hrp then return end
 
-        spin = (spin + dt * BALL_SPEED / BALL_DISTANCE) % (math.pi * 2)
-        local count = #controlledBalls
-        -- каждый кадр держим большой радиус симуляции (если исполнитель умеет)
-        pcall(function()
-            sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
-        end)
+        spin = (spin + dt * BALL_SPEED / math.max(BALL_DISTANCE, 0.1)) % (math.pi * 2)
         selfSpin = (selfSpin + dt * BALL_SPIN) % (math.pi * 2)
 
         local function move(item, pos, look)
@@ -1188,7 +1196,6 @@ local function startBalls()
     return true
 end
 
-
 -- окно моделей
 local ballsGui = Instance.new("ScreenGui")
 ballsGui.Name = "ThreeBallsGUI"
@@ -1215,14 +1222,19 @@ do
         return b
     end
 
-    local onBtn, modelName, cycleName, gapName, speedName
+    local onBtn, modelName, cycleName
     local function update()
         modelName.Text = Model.names[Model.index]
         cycleName.Text = "cycle " .. Model.cycle
-        gapName.Text = "distance " .. (Model.index == 2 and Model.gap or BALL_DISTANCE)
-        speedName.Text = "speed " .. BALL_SPIN
+        if distanceBox then
+            distanceBox.Text = tostring(Model.index == 2 and Model.gap or BALL_DISTANCE)
+        end
+        if speedBox then
+            speedBox.Text = tostring(BALL_SPIN)
+        end
         onBtn.Text = ballsActive and "Model: on" or "Model: off"
     end
+
     local function step(dModel, dCycle)
         if dModel ~= 0 then
             Model.index = math.clamp(Model.index + dModel, 1, #Model.names)
@@ -1242,59 +1254,88 @@ do
     button("<", 6, 62, 28, function() step(0, -1) end)
     cycleName = button("", 38, 62, 94, function() end)
     button(">", 136, 62, 28, function() step(0, 1) end)
-    -- нажатие = 1, удержание = повторять
-    local function hold(btn, action, accelerate)
-        local token = 0
-        local function stop() token += 1 end
-        btn.MouseButton1Down:Connect(function()
-            token += 1
-            local mine = token
-            action(1)
-            task.spawn(function()
-                task.wait(0.4)
-                local started = os.clock()
-                while mine == token and btn.Parent do
-                    local held = os.clock() - started
-                    local step = 1
-                    if accelerate and held > 2 then step = held > 5 and 100 or 10 end
-                    action(step)
-                    task.wait(0.06)
-                end
-            end)
-        end)
-        btn.MouseButton1Up:Connect(stop)
-        btn.MouseLeave:Connect(stop)
-        UserInputService.InputEnded:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                stop()
+
+    -- Поле дистанции
+    distanceBox = Instance.new("TextBox")
+    distanceBox.Size = UDim2.new(0, 94, 0, 24)
+    distanceBox.Position = UDim2.new(0, 38, 0, 90)
+    distanceBox.BackgroundColor3 = Color3.fromRGB(25, 10, 40)
+    distanceBox.BorderSizePixel = 0
+    distanceBox.Text = tostring(BALL_DISTANCE)
+    distanceBox.TextColor3 = WHITE
+    distanceBox.PlaceholderText = "distance"
+    distanceBox.TextSize = 11
+    distanceBox.Font = Enum.Font.Gotham
+    distanceBox.ClearTextOnFocus = false
+    distanceBox.Parent = window
+    Instance.new("UICorner", distanceBox).CornerRadius = UDim.new(0, 0)
+    Instance.new("UIStroke", distanceBox).Color = WHITE
+
+    -- Поле скорости
+    speedBox = Instance.new("TextBox")
+    speedBox.Size = UDim2.new(0, 94, 0, 24)
+    speedBox.Position = UDim2.new(0, 38, 0, 118)
+    speedBox.BackgroundColor3 = Color3.fromRGB(25, 10, 40)
+    speedBox.BorderSizePixel = 0
+    speedBox.Text = tostring(BALL_SPIN)
+    speedBox.TextColor3 = WHITE
+    speedBox.PlaceholderText = "speed"
+    speedBox.TextSize = 11
+    speedBox.Font = Enum.Font.Gotham
+    speedBox.ClearTextOnFocus = false
+    speedBox.Parent = window
+    Instance.new("UICorner", speedBox).CornerRadius = UDim.new(0, 0)
+    Instance.new("UIStroke", speedBox).Color = WHITE
+
+    -- Подписи
+    local distLabel = Instance.new("TextLabel")
+    distLabel.Size = UDim2.new(0, 30, 0, 24)
+    distLabel.Position = UDim2.new(0, 6, 0, 90)
+    distLabel.BackgroundTransparency = 1
+    distLabel.Text = "Dist"
+    distLabel.TextColor3 = WHITE
+    distLabel.TextSize = 11
+    distLabel.Font = Enum.Font.Gotham
+    distLabel.Parent = window
+
+    local speedLabel = Instance.new("TextLabel")
+    speedLabel.Size = UDim2.new(0, 30, 0, 24)
+    speedLabel.Position = UDim2.new(0, 6, 0, 118)
+    speedLabel.BackgroundTransparency = 1
+    speedLabel.Text = "Speed"
+    speedLabel.TextColor3 = WHITE
+    speedLabel.TextSize = 11
+    speedLabel.Font = Enum.Font.Gotham
+    speedLabel.Parent = window
+
+    local function applyDistance()
+        local num = tonumber(distanceBox.Text)
+        if num then
+            if Model.index == 2 then
+                Model.gap = math.clamp(num, 1, 1000)
+            else
+                BALL_DISTANCE = math.clamp(num, 1, 1000)
             end
-        end)
+            distanceBox.Text = tostring(Model.index == 2 and Model.gap or BALL_DISTANCE)
+        end
     end
 
-    local function distance(delta)
-        if Model.index == 2 then
-            Model.gap = math.clamp(Model.gap + delta, 5, 300)
-        else
-            BALL_DISTANCE = math.clamp(BALL_DISTANCE + delta, 6, 300)
+    local function applySpeed()
+        local num = tonumber(speedBox.Text)
+        if num then
+            BALL_SPIN = math.max(0, num) -- без верхнего лимита
+            BALL_SPEED = BALL_SPIN * 15
+            speedBox.Text = tostring(BALL_SPIN)
         end
-        update()
     end
-    local function speed(delta)
-        BALL_SPIN = math.clamp(BALL_SPIN + delta, 0, 5000)
-        BALL_SPEED = BALL_SPIN * 15 -- круг у Magic и Pattern
-        update()
-    end
-    local empty = function() end
-    gapName = button("", 38, 90, 94, empty)
-    speedName = button("", 38, 118, 94, empty)
-    hold(button("-", 6, 90, 28, empty), function() distance(-1) end)
-    hold(button("+", 136, 90, 28, empty), function() distance(1) end)
-    hold(button("-", 6, 118, 28, empty), function(step) speed(-step) end, true)
-    hold(button("+", 136, 118, 28, empty), function(step) speed(step) end, true)
+
+    distanceBox.FocusLost:Connect(applyDistance)
+    speedBox.FocusLost:Connect(applySpeed)
+
     update()
 end
 
--- кнопка скрыть/показать все окна (в своем слое, поверх остальных)
+-- кнопка скрыть/показать
 local hideGui = Instance.new("ScreenGui")
 hideGui.Name = "HerobrineHideGUI"
 hideGui.ResetOnSpawn = false
