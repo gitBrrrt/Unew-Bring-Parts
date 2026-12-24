@@ -10,7 +10,6 @@ LocalPlayer:SetAttribute("HerobrineBring", true)
 local WHITE = Color3.fromRGB(255, 255, 255)
 local PURPLE = Color3.fromRGB(35, 15, 55)
 
--- [FIX] Заранее объявляем функции/переменные
 local updateStatus
 local enforceServerBalls
 SERVER_BALL_MODE = false
@@ -73,10 +72,10 @@ local function enforceOwnership(part)
     if not torque then
         torque = Instance.new("Torque")
         torque.Name = "HerobrineBringTorque"
-        torque.Torque = Vector3.new(math.huge, math.huge, math.huge)
+        torque.Torque = Vector3.new(100000, 100000, 100000)   -- [FIX] было math.huge
         torque.Parent = part
     else
-        torque.Torque = Vector3.new(math.huge, math.huge, math.huge)
+        torque.Torque = Vector3.new(100000, 100000, 100000)   -- [FIX]
     end
 
     local align = part:FindFirstChild("HerobrineBringAlign")
@@ -85,12 +84,12 @@ local function enforceOwnership(part)
         align.Name = "HerobrineBringAlign"
         align.MaxForce = math.huge
         align.MaxVelocity = math.huge
-        align.Responsiveness = 300
+        align.Responsiveness = 200                            -- [FIX] было 300
         align.Parent = part
     else
         align.MaxForce = math.huge
         align.MaxVelocity = math.huge
-        align.Responsiveness = 300
+        align.Responsiveness = 200                            -- [FIX]
     end
 
     local att2 = part:FindFirstChild("HerobrineBringAtt")
@@ -176,7 +175,7 @@ if not getgenv().Network then
             for _, Part in pairs(getgenv().Network.BaseParts) do
                 if Part and Part:IsDescendantOf(Workspace) then
                     pcall(function()
-                        Part.AssemblyLinearVelocity = getgenv().Network.Velocity
+                        Part.Velocity = getgenv().Network.Velocity   -- [FIX] было AssemblyLinearVelocity
                     end)
                 end
             end
@@ -201,8 +200,8 @@ RunService.RenderStepped:Connect(function()
     for _, Part in ipairs(baseParts) do
         if Part and Part:IsDescendantOf(Workspace) then
             pcall(function()
-                if Part.AssemblyLinearVelocity ~= targetVel then
-                    Part.AssemblyLinearVelocity = targetVel
+                if Part.Velocity ~= targetVel then               -- [FIX] было AssemblyLinearVelocity
+                    Part.Velocity = targetVel                    -- [FIX]
                 end
             end)
         end
@@ -218,6 +217,7 @@ local function ForcePart(v)
         if v:IsDescendantOf(LocalPlayer.Character) then return end
         if v:GetAttribute("ThreeBallPart") then return end
         if v:FindFirstAncestor("ThreeBallsFolder") then return end
+        if v:FindFirstAncestor("BallBringFolder") then return end
 
         for _, x in ipairs(v:GetChildren()) do
             if x:IsA("BodyMover") or x:IsA("RocketPropulsion") then
@@ -233,7 +233,7 @@ local function ForcePart(v)
 
         local Torque = Instance.new("Torque", v)
         Torque.Name = "HerobrineBringTorque"
-        Torque.Torque = Vector3.new(math.huge, math.huge, math.huge)
+        Torque.Torque = Vector3.new(100000, 100000, 100000)      -- [FIX] было math.huge
 
         local AlignPosition = Instance.new("AlignPosition", v)
         AlignPosition.Name = "HerobrineBringAlign"
@@ -243,7 +243,7 @@ local function ForcePart(v)
         Torque.Attachment0 = Attachment2
         AlignPosition.MaxForce = math.huge
         AlignPosition.MaxVelocity = math.huge
-        AlignPosition.Responsiveness = 300
+        AlignPosition.Responsiveness = 200                        -- [FIX] было 300
         AlignPosition.Attachment0 = Attachment2
         AlignPosition.Attachment1 = Attachment1
     end
@@ -907,7 +907,6 @@ end
 Players.PlayerAdded:Connect(maybeRefreshList)
 Players.PlayerRemoving:Connect(maybeRefreshList)
 
--- Autocomplete
 textBox:GetPropertyChangedSignal("Text"):Connect(function()
     local text = textBox.Text
     if #text < 3 then return end
@@ -924,7 +923,6 @@ textBox:GetPropertyChangedSignal("Text"):Connect(function()
     end
 end)
 
--- Stop Bring window
 local stopFrame = Instance.new("Frame")
 stopFrame.Size = UDim2.new(0, 150, 0, 42)
 stopFrame.Position = UDim2.new(0.5, -75, 0.8, 0)
@@ -1219,7 +1217,6 @@ local function claimPart(part)
     }
 end
 
--- МОДЕЛИ: Magic / Galax / Pattern
 local Model = { on = false, index = 1, cycle = 1, number = 1, gap = 20,
     names = { "Magic", "Galax", "Pattern" }, cycles = { 1, 2, 2 } }
 
@@ -1441,7 +1438,7 @@ local function startBalls()
             item.anchor.CFrame = CFrame.new(pos)
             pcall(function()
                 item.mover.Position = pos
-                part.AssemblyLinearVelocity = getgenv().Network.Velocity
+                part.Velocity = getgenv().Network.Velocity                  -- [FIX] было AssemblyLinearVelocity
                 if look then
                     item.gyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
                     item.gyro.CFrame = look * item.turn
@@ -1465,14 +1462,12 @@ local ballBringConn = nil
 local ballBringAddedConn = nil
 local ballBringParts = {}
 
--- [NEW] Параметры Ball-Bring (внутри торса при SERVER_BALL_MODE, иначе сфера)
-local BALL_BRING_DISTANCE = 0.5      -- внутри торса (при SERVER_BALL_MODE)
+local BALL_BRING_DISTANCE = 0.5
 local BALL_BRING_HEIGHT = 0
 local BALL_BRING_SPIN = 500
-local BALL_BRING_P = 120000
+local BALL_BRING_P = 60000         -- [FIX] было 120000 — снизили, чтобы не трясло
 local BALL_BRING_D = 1500
 
--- Параметры для обычного Bring (не сервер) — сфера вокруг цели
 local BALL_BRING_NORMAL_DISTANCE = 8
 local BALL_BRING_NORMAL_HEIGHT = 8
 local BALL_BRING_NORMAL_SPIN = 4
@@ -1507,7 +1502,8 @@ local function claimBallBringPart(part)
     removeFromNetwork(part)
     clearConstraints(part)
     part.CanCollide = false
-    part.CustomPhysicalProperties = PhysicalProperties.new(0.01, 0, 0, 0, 0)
+    -- [FIX] Density = 1 (было 0.01) — стабильнее
+    part.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0, 0, 0)
     pcall(function()
         part.AssemblyLinearVelocity = Vector3.zero
         part.AssemblyAngularVelocity = Vector3.zero
@@ -1566,7 +1562,6 @@ local function startBallBring()
     ballBringParts = {}
     local taken = {}
 
-    -- [NEW] Лимит: 4 при SERVER_BALL_MODE, 500 иначе
     local limit = SERVER_BALL_MODE and SERVER_BALL_COUNT or MAX_CONTROLLED_BALLS
     for _, entry in ipairs(collectUnanchored()) do
         if #ballBringParts >= limit then break end
@@ -1608,8 +1603,6 @@ local function startBallBring()
         local tgtHrp = targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
         if not tgtHrp then return end
 
-        -- [NEW] При SERVER_BALL_MODE — шары ВНУТРИ торса (distance=0.5, height=0, spin=500)
-        -- Иначе — сфера вокруг цели (distance=8, height=8, spin=4)
         local useServer = SERVER_BALL_MODE
         local distance = useServer and BALL_BRING_DISTANCE or BALL_BRING_NORMAL_DISTANCE
         local height = useServer and BALL_BRING_HEIGHT or BALL_BRING_NORMAL_HEIGHT
@@ -1631,7 +1624,10 @@ local function startBallBring()
                 item.anchor.CFrame = CFrame.new(pos)
                 pcall(function()
                     item.mover.Position = pos
-                    part.AssemblyLinearVelocity = getgenv().Network.Velocity
+                    -- [FIX] Убрали AssemblyLinearVelocity = Velocity — оно перебивало BodyPosition
+                    -- [FIX] Вместо этого — сброс скоростей
+                    part.AssemblyLinearVelocity = Vector3.zero
+                    part.AssemblyAngularVelocity = Vector3.zero
                 end)
             end
         end
