@@ -1,12 +1,3 @@
--- ============================================================
--- HEROBRINE BRING + MODELS (две независимые GUI)
--- Bring (на игрока) = Shashlik-система + View (камера следит)
--- Target Server = 4 шара Ball-Bring (БЕЗ View)
--- Ball-Bring = вращение 100 000 хаотично (Torque = 100k)
--- Model Part = загрузка внешнего скрипта
--- Кнопки: − (скрыть GUI) и X (удалить GUI) — справа сверху
--- ============================================================
-
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
