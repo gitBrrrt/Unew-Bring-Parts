@@ -44,20 +44,17 @@ local function hookButton(btn, soundFn)
     btn.Activated:Connect(soundFn or playDing)
 end
 
--- ==================== NEW: ANTIHIJACK ====================
--- [NEW] Усиленный Bring: перебивает чужие constraints на наших частях
+-- ==================== ANTIHIJACK ====================
 local ANTI_HIJACK = true
-local HIJACK_CHECK_INTERVAL = 0.15  -- сек
+local HIJACK_CHECK_INTERVAL = 0.15
 local lastHijackCheck = 0
 
--- [NEW] Приоритетный якорь — всегда поверх чужих
 local function enforceOwnership(part)
     if not ANTI_HIJACK then return end
     if not part or not part.Parent then return end
     if not part:IsDescendantOf(Workspace) then return end
     if part:GetAttribute("ThreeBallPart") then return end
 
-    -- Удаляем чужие AlignPosition/Torque, если они не наши
     for _, c in ipairs(part:GetChildren()) do
         if c:IsA("AlignPosition") and c.Name ~= "HerobrineBringAlign" then
             c:Destroy()
@@ -68,15 +65,14 @@ local function enforceOwnership(part)
         end
     end
 
-    -- Пересоздаём наши
     local torque = part:FindFirstChild("HerobrineBringTorque")
     if not torque then
         torque = Instance.new("Torque")
         torque.Name = "HerobrineBringTorque"
-        torque.Torque = Vector3.new(1000000, 1000000, 1000000)
+        torque.Torque = Vector3.new(math.huge, math.huge, math.huge)
         torque.Parent = part
     else
-        torque.Torque = Vector3.new(1000000, 1000000, 1000000)
+        torque.Torque = Vector3.new(math.huge, math.huge, math.huge)
     end
 
     local align = part:FindFirstChild("HerobrineBringAlign")
@@ -104,12 +100,10 @@ local function enforceOwnership(part)
     align.Attachment0 = att2
     align.Attachment1 = Attachment1
 
-    -- Возвращаем физику
     part.CanCollide = false
     part.CustomPhysicalProperties = PhysicalProperties.new(0, 0, 0, 0, 0)
 end
 
--- [NEW] Быстрый проход по нашим частям для перехвата контроля
 local function enforceAll()
     local now = os.clock()
     if now - lastHijackCheck < HIJACK_CHECK_INTERVAL then return end
@@ -172,7 +166,6 @@ if not getgenv().Network then
             sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
             sethiddenproperty(LocalPlayer, "MaxSimulationRadius", math.huge)
         end)
-        -- [NEW] Анти-перехват
         enforceAll()
 
         if blackHoleActive then
@@ -187,7 +180,6 @@ if not getgenv().Network then
     end)
 end
 
--- [FIX] Если Network уже был — всё равно вешаем анти-перехват
 if not getgenv().Network._AntiHijackConnected then
     getgenv().Network._AntiHijackConnected = true
     RunService.Heartbeat:Connect(function()
@@ -195,6 +187,27 @@ if not getgenv().Network._AntiHijackConnected then
         enforceAll()
     end)
 end
+
+-- [NEW] RenderStepped-перезапись Velocity — гарантированно после Heartbeat
+local function enforceVelocityRenderStep()
+    RunService.RenderStepped:Connect(function()
+        if not blackHoleActive then return end
+        local baseParts = getgenv().Network and getgenv().Network.BaseParts
+        if not baseParts then return end
+        local targetVel = getgenv().Network.Velocity
+
+        for _, Part in ipairs(baseParts) do
+            if Part and Part:IsDescendantOf(Workspace) then
+                pcall(function()
+                    if Part.AssemblyLinearVelocity ~= targetVel then
+                        Part.AssemblyLinearVelocity = targetVel
+                    end
+                end)
+            end
+        end
+    end)
+end
+enforceVelocityRenderStep()
 
 local function ForcePart(v)
     if v:IsA("BasePart") and not v.Anchored
@@ -220,7 +233,7 @@ local function ForcePart(v)
 
         local Torque = Instance.new("Torque", v)
         Torque.Name = "HerobrineBringTorque"
-        Torque.Torque = Vector3.new(1000000, 1000000, 1000000)
+        Torque.Torque = Vector3.new(math.huge, math.huge, math.huge)
 
         local AlignPosition = Instance.new("AlignPosition", v)
         AlignPosition.Name = "HerobrineBringAlign"
@@ -255,12 +268,23 @@ local function StartBring()
             RunService.RenderStepped:Wait()
             if humanoidRootPart and humanoidRootPart.Parent then
                 Attachment1.WorldCFrame = humanoidRootPart.CFrame
-                -- [NEW] ReplicationFocus на цель — усиливает перехват
                 if ANTI_HIJACK then
                     pcall(function()
                         LocalPlayer.ReplicationFocus = humanoidRootPart
                     end)
                 end
+            end
+        end
+    end)
+
+    -- [NEW] Возврат ReplicationFocus каждые 0.1с (защита от перехвата)
+    task.spawn(function()
+        while blackHoleActive do
+            task.wait(0.1)
+            if humanoidRootPart and humanoidRootPart.Parent then
+                pcall(function()
+                    LocalPlayer.ReplicationFocus = humanoidRootPart
+                end)
             end
         end
     end)
@@ -281,12 +305,10 @@ local function StopBring()
     targetPlayer = nil
     humanoidRootPart = nil
 
-    -- [NEW] Возвращаем ReplicationFocus
     pcall(function()
         LocalPlayer.ReplicationFocus = Workspace
     end)
 
-    -- [NEW] Сброс режима серверных шариков
     SERVER_BALL_MODE = false
 
     if ballsActive then
@@ -310,7 +332,6 @@ local function getNextTarget(exclude)
     return list[math.random(1, #list)]
 end
 
--- [NEW] Режим "4 шарика" при Target Server
 SERVER_BALL_MODE = false
 SERVER_BALL_COUNT = 4
 
@@ -318,7 +339,6 @@ local function enforceServerBalls()
     if not SERVER_BALL_MODE then return end
     if #controlledBalls <= SERVER_BALL_COUNT then return end
 
-    -- Освобождаем лишние шары (оставляем только 4)
     local toRelease = {}
     for i = SERVER_BALL_COUNT + 1, #controlledBalls do
         table.insert(toRelease, controlledBalls[i])
@@ -337,7 +357,6 @@ local function enforceServerBalls()
         end
         if part then removeFromNetwork(part) end
     end
-    -- Обрезаем controlledBalls
     while #controlledBalls > SERVER_BALL_COUNT do
         table.remove(controlledBalls)
     end
@@ -395,7 +414,6 @@ local function SetTarget(player)
         if distanceBox then distanceBox.Text = tostring(BALL_DISTANCE) end
     end
 
-    -- [NEW] Если серверный режим — оставляем только 4 шарика
     if SERVER_BALL_MODE then
         task.defer(function()
             enforceServerBalls()
@@ -406,7 +424,7 @@ end
 local function StartTargetServer()
     if autoTargetActive then return end
     autoTargetActive = true
-    SERVER_BALL_MODE = true   -- [NEW] включаем режим 4 шариков
+    SERVER_BALL_MODE = true
     local first = getNextTarget(nil)
     if first then
         SetTarget(first)
@@ -883,7 +901,7 @@ textBox:GetPropertyChangedSignal("Text"):Connect(function()
     end
 end)
 
--- Маленькое окно с кнопкой Stop Bring
+-- Stop Bring window
 local stopFrame = Instance.new("Frame")
 stopFrame.Size = UDim2.new(0, 150, 0, 42)
 stopFrame.Position = UDim2.new(0.5, -75, 0.8, 0)
@@ -931,7 +949,7 @@ bringBtn.MouseButton1Click:Connect(function()
     local p = getPlayer(textBox.Text)
     if p then
         autoTargetActive = false
-        SERVER_BALL_MODE = false  -- [NEW] обычный Bring — не 4 шарика
+        SERVER_BALL_MODE = false
         SetTarget(p)
         textBox.Text = p.Name
         updateStatus()
@@ -989,6 +1007,10 @@ local SHORT_WIDTH = 1.5
 local PULL_TIME = 0.5
 local BALL_SPEED = 30
 local MAX_CONTROLLED_BALLS = 500
+
+-- [NEW] Усилители P из телекинеза (P * 2)
+local BODYPOSITION_P = 60000 * 2   -- было 60000
+local BODYGYRO_P = 20000 * 2        -- было 20000
 
 local ballsActive = false
 local ballsFolder = nil
@@ -1133,10 +1155,11 @@ local function claimPart(part)
     partAtt.Name = "ThreeBallAtt"
     partAtt.Parent = part
 
+    -- [NEW] BodyPosition с P * 2 (из телекинеза)
     local mover = Instance.new("BodyPosition")
     mover.Name = "ThreeBallMover"
     mover.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-    mover.P = 60000
+    mover.P = BODYPOSITION_P  -- 120000
     mover.D = 1500
     mover.Position = part.Position
     mover.Parent = part
@@ -1152,10 +1175,11 @@ local function claimPart(part)
         turn = CFrame.Angles(math.pi / 2, 0, 0)
     end
 
+    -- [NEW] BodyGyro с P * 2 (из телекинеза)
     local gyro = Instance.new("BodyGyro")
     gyro.Name = "ThreeBallGyro"
     gyro.MaxTorque = Vector3.zero
-    gyro.P = 20000
+    gyro.P = BODYGYRO_P  -- 40000
     gyro.D = 800
     gyro.Parent = part
 
@@ -1332,7 +1356,6 @@ local function startBalls()
 
     controlledBalls = {}
     local taken = {}
-    -- [NEW] Если серверный режим — берём только 4 шара
     local limit = SERVER_BALL_MODE and SERVER_BALL_COUNT or MAX_CONTROLLED_BALLS
     for _, entry in ipairs(found) do
         if #controlledBalls >= limit then break end
@@ -1353,7 +1376,6 @@ local function startBalls()
         while running() do
             for _, entry in ipairs(collectUnanchored()) do
                 if not running() then return end
-                -- [NEW] Лимит зависит от режима
                 local currentLimit = SERVER_BALL_MODE and SERVER_BALL_COUNT or MAX_CONTROLLED_BALLS
                 if #controlledBalls >= currentLimit then break end
                 local assembly = entry.part.AssemblyRootPart or entry.part
@@ -1363,7 +1385,6 @@ local function startBalls()
                     table.insert(controlledBalls, item)
                 end
             end
-            -- [NEW] Если серверный режим и шаров больше 4 — освобождаем лишние
             if SERVER_BALL_MODE and #controlledBalls > SERVER_BALL_COUNT then
                 enforceServerBalls()
             end
@@ -1557,7 +1578,7 @@ do
     update()
 end
 
--- кнопка скрыть/показать
+-- Hide/Show
 local hideGui = Instance.new("ScreenGui")
 hideGui.Name = "HerobrineHideGUI"
 hideGui.ResetOnSpawn = false
