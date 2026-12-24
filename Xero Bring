@@ -1,3 +1,11 @@
+-- ============================================================
+-- XERO BRING PART (Bring-система)
+-- screenGui.Name = "XeroBringPartGUI"
+-- Заголовок = "Xero Bring Part"
+-- Уведомление: Title = "Xero Bring Part", Text = "Welcome"
+-- Кнопка Hide слева — УБРАНА
+-- ============================================================
+
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -771,18 +779,21 @@ local function styleButton(btn)
     s.Thickness = 1.5
     s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     s.Parent = btn
-    -- [FIX] Без звука — hookButton не вызывается
 end
 
 -- ==================== GUI 1: XERO BRING PART ====================
+-- [FIX] Очистка старых GUI + новый XeroBringPartGUI
 for _, old in ipairs(CoreGui:GetChildren()) do
-    if old.Name == "HerobrineBringGUI" or old.Name == "ThreeBallsGUI" or old.Name == "HerobrineHideGUI" then
+    if old.Name == "HerobrineBringGUI"
+       or old.Name == "XeroBringPartGUI"
+       or old.Name == "ThreeBallsGUI"
+       or old.Name == "HerobrineHideGUI" then
         old:Destroy()
     end
 end
 
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "HerobrineBringGUI"
+screenGui.Name = "XeroBringPartGUI"        -- [FIX] было HerobrineBringGUI
 screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = CoreGui
@@ -832,7 +843,6 @@ dgStroke.Thickness = 1.3
 dgStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 dgStroke.Parent = deleteGuiBtn
 
--- [FIX] Переименовано — Xero Bring Part
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -70, 0, 22)
 title.Position = UDim2.new(0, 5, 0, 4)
@@ -1393,40 +1403,7 @@ deleteGuiBtn.MouseButton1Click:Connect(function()
     if releaseBallBring then pcall(releaseBallBring) end
     if disableView then pcall(disableView) end
     if screenGui then screenGui:Destroy() end
-    if hideGui then hideGui:Destroy() end
     pcall(function() LocalPlayer:SetAttribute("HerobrineBring", nil) end)
-end)
-
--- Hide/Show
-local hideGui = Instance.new("ScreenGui")
-hideGui.Name = "HerobrineHideGUI"
-hideGui.ResetOnSpawn = false
-hideGui.DisplayOrder = 100
-hideGui.Parent = CoreGui
-
-local hideBtn = Instance.new("TextButton")
-hideBtn.Size = UDim2.new(0, 70, 0, 32)
-hideBtn.Position = UDim2.new(0, 10, 0.4, 0)
-hideBtn.Text = "Hide"
-hideBtn.Parent = hideGui
-styleButton(hideBtn)
-
-local hidden2 = false
-hideBtn.MouseButton1Click:Connect(function()
-    hidden2 = not hidden2
-    screenGui.Enabled = not hidden2
-    hideBtn.Text = hidden2 and "Show" or "Hide"
-end)
-
-UserInputService.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-    if input.KeyCode == Enum.KeyCode.RightControl then
-        local show = not screenGui.Enabled
-        screenGui.Enabled = show
-        hidden2 = not show
-        hideBtn.Text = show and "Hide" or "Show"
-    end
 end)
 
 updateStatus()
@@ -1446,8 +1423,8 @@ task.spawn(function()
         for attempt = 1, 5 do
             local sent = pcall(function()
                 StarterGui:SetCore("SendNotification", {
-                    Title = "Model Animated",
-                    Text = "Xero Bring Part",
+                    Title = "Xero Bring Part",
+                    Text = "Welcome",
                     Icon = content,
                     Duration = 5
                 })
