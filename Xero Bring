@@ -1,3 +1,11 @@
+-- ============================================================
+-- XERO BRING PART (Bring-система)
+-- Ball-Bring: Torque 500k (без BodyGyro) — части крутятся
+-- − (свернуть) = квадрат 120×32 с названием "Bring"
+-- X (удалить) = удаляет GUI
+-- Model Part = каждый клик загружает заново
+-- ============================================================
+
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -369,23 +377,15 @@ local function claimBallBringPart(part)
     mover.Position = part.Position
     mover.Parent = part
 
-    local gyro = Instance.new("BodyGyro")
-    gyro.Name = "BallBringGyro"
-    gyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-    gyro.P = 20000
-    gyro.D = 800
-    gyro.CFrame = part.CFrame
-    gyro.Parent = part
-
+    -- [FIX] Без BodyGyro — только Torque (500k) — хаотичное вращение
     local torque = Instance.new("Torque")
     torque.Name = "BallBringTorque"
-    torque.Torque = Vector3.new(100000, 100000, 100000)
+    torque.Torque = Vector3.new(500000, 500000, 500000)
     torque.Parent = part
 
     return {
         part = part,
         mover = mover,
-        gyro = gyro,
         torque = torque,
         oldCollide = oldCollide,
         oldProperties = oldProperties,
@@ -773,7 +773,7 @@ local function styleButton(btn)
     s.Parent = btn
 end
 
--- ==================== GUI 1: XERO BRING PART ====================
+-- ==================== GUI: XERO BRING PART ====================
 for _, old in ipairs(CoreGui:GetChildren()) do
     if old.Name == "HerobrineBringGUI"
        or old.Name == "XeroBringPartGUI"
@@ -1311,14 +1311,8 @@ targetServerBtn.MouseButton1Click:Connect(function()
     detailFrame.Visible = false
 end)
 
--- Model Part
-local modelPartLoaded = false
+-- [FIX] Model Part — каждый клик загружает заново
 modelPartBtn.MouseButton1Click:Connect(function()
-    if modelPartLoaded then
-        modelPartBtn.Text = "Model Part (loaded)"
-        return
-    end
-
     local url = "https://raw.githubusercontent.com/gitBrrrt/Model/refs/heads/main/Animations%20part"
     modelPartBtn.Text = "Model Part (loading...)"
 
@@ -1334,19 +1328,19 @@ modelPartBtn.MouseButton1Click:Connect(function()
             return
         end
 
-        local loadOk, err = pcall(function()
+        local loadOk = pcall(function()
             local fn = loadstring(source)
             if fn then
                 fn()
-            else
-                error("loadstring failed")
             end
         end)
 
         if loadOk then
-            modelPartLoaded = true
             modelPartBtn.Text = "Model Part (loaded)"
             modelPartBtn.BackgroundColor3 = Color3.fromRGB(25, 150, 45)
+            task.wait(1)
+            modelPartBtn.Text = "Model Part"
+            modelPartBtn.BackgroundColor3 = Color3.fromRGB(25, 90, 45)
         else
             modelPartBtn.Text = "Model Part (error)"
             task.wait(2)
@@ -1378,15 +1372,14 @@ stopWindowBtn.Activated:Connect(function()
     disableView()
 end)
 
--- ==================== − (свернуть в квадрат с названием "Bring") / X (удалить) ====================
+-- ==================== − (свернуть в 120×32 с "Bring") / X (удалить) ====================
 local collapsed = false
 local expandedSize = UDim2.new(0, 210, 0, 205)
-local collapsedSize = UDim2.new(0, 90, 0, 40)   -- [FIX] шире — для названия
+local collapsedSize = UDim2.new(0, 120, 0, 32)
 
 local function setCollapsed(state)
     collapsed = state
 
-    -- Скрываем/показываем все элементы mainFrame кроме кнопок − / X и title
     for _, child in ipairs(mainFrame:GetChildren()) do
         if child ~= hideGuiBtn and child ~= deleteGuiBtn and child ~= title then
             if child:IsA("GuiObject") then
@@ -1399,18 +1392,16 @@ local function setCollapsed(state)
 
     if state then
         mainFrame.Size = collapsedSize
-        hideGuiBtn.Position = UDim2.new(0, 2, 0, 2)
-        deleteGuiBtn.Position = UDim2.new(0, 22, 0, 2)
-        -- [FIX] title в квадрате — "Bring"
-        title.Size = UDim2.new(0, 42, 0, 22)
-        title.Position = UDim2.new(0, 46, 0, 9)
+        hideGuiBtn.Position = UDim2.new(0, 2, 0, 5)
+        deleteGuiBtn.Position = UDim2.new(0, 24, 0, 5)
+        title.Size = UDim2.new(0, 60, 0, 22)
+        title.Position = UDim2.new(0, 50, 0, 5)
         title.Text = "Bring"
         title.TextSize = 12
     else
         mainFrame.Size = expandedSize
         hideGuiBtn.Position = UDim2.new(1, -54, 0, 3)
         deleteGuiBtn.Position = UDim2.new(1, -28, 0, 3)
-        -- [FIX] title обратно
         title.Size = UDim2.new(1, -70, 0, 22)
         title.Position = UDim2.new(0, 5, 0, 4)
         title.Text = "Xero Bring Part"
@@ -1432,7 +1423,7 @@ end)
 
 updateStatus()
 
--- ==================== ПРИВЕТСТВИЕ (снизу справа) ====================
+-- ==================== ПРИВЕТСТВИЕ ====================
 task.spawn(function()
     local success, content = pcall(function()
         local image, isReady = Players:GetUserThumbnailAsync(
