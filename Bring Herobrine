@@ -1,10 +1,3 @@
--- ============================================================
--- HEROBRINE BRING + MODELS (две независимые GUI)
--- Bring (на игрока) = Shashlik-система
--- Target Server = 4 шара Ball-Bring + хаотичное вращение
--- Оптимизация: MAX_CONTROLLED_BALLS = 300, task.wait, убран RenderStepped
--- ============================================================
-
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
