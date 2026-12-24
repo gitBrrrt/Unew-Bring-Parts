@@ -1,11 +1,3 @@
--- ============================================================
--- HEROBRINE BRING + MODELS (две независимые GUI)
--- Ball-Bring: вращение 100 000 (Bring игрока + Target Server)
--- Модели: BALL_SPIN = 2 (не трогаем)
--- Target Server: 5 сек на игрока → переключение
--- Усиленное удержание (Torque 500k, Responsiveness 300, HIJACK 0.05)
--- ============================================================
-
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
