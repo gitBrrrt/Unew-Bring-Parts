@@ -1,3 +1,9 @@
+-- ============================================================
+-- HEROBRINE BRING + MODELS (две независимые GUI)
+-- 1) HerobrineBringGUI — Bring / Target Server / Ball-Bring
+-- 2) ThreeBallsGUI    — модели (Magic / Galax / Pattern)
+-- ============================================================
+
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,10 +16,10 @@ LocalPlayer:SetAttribute("HerobrineBring", true)
 local WHITE = Color3.fromRGB(255, 255, 255)
 local PURPLE = Color3.fromRGB(35, 15, 55)
 
+-- [FIX] Заранее объявляем
 local updateStatus
-local enforceServerBalls
-SERVER_BALL_MODE = false
-SERVER_BALL_COUNT = 4
+local releaseBallBring
+local ballBringActive = false
 
 -- ==================== SOUNDS ====================
 local SOUND_DING  = "rbxassetid://7527328153"
@@ -52,11 +58,15 @@ local ANTI_HIJACK = true
 local HIJACK_CHECK_INTERVAL = 0.15
 local lastHijackCheck = 0
 
+local AnchorPart
+local Attachment1
+
 local function enforceOwnership(part)
     if not ANTI_HIJACK then return end
     if not part or not part.Parent then return end
     if not part:IsDescendantOf(Workspace) then return end
     if part:GetAttribute("ThreeBallPart") then return end
+    if part:GetAttribute("HerobrineBallBring") then return end
 
     for _, c in ipairs(part:GetChildren()) do
         if c:IsA("AlignPosition") and c.Name ~= "HerobrineBringAlign" then
@@ -72,10 +82,10 @@ local function enforceOwnership(part)
     if not torque then
         torque = Instance.new("Torque")
         torque.Name = "HerobrineBringTorque"
-        torque.Torque = Vector3.new(100000, 100000, 100000)   -- [FIX] было math.huge
+        torque.Torque = Vector3.new(100000, 100000, 100000)
         torque.Parent = part
     else
-        torque.Torque = Vector3.new(100000, 100000, 100000)   -- [FIX]
+        torque.Torque = Vector3.new(100000, 100000, 100000)
     end
 
     local align = part:FindFirstChild("HerobrineBringAlign")
@@ -84,12 +94,12 @@ local function enforceOwnership(part)
         align.Name = "HerobrineBringAlign"
         align.MaxForce = math.huge
         align.MaxVelocity = math.huge
-        align.Responsiveness = 200                            -- [FIX] было 300
+        align.Responsiveness = 200
         align.Parent = part
     else
         align.MaxForce = math.huge
         align.MaxVelocity = math.huge
-        align.Responsiveness = 200                            -- [FIX]
+        align.Responsiveness = 200
     end
 
     local att2 = part:FindFirstChild("HerobrineBringAtt")
@@ -122,7 +132,7 @@ local function enforceAll()
     end
 end
 
--- ==================== ORIGINAL BRING ====================
+-- ==================== BRING SYSTEM ====================
 local blackHoleActive = false
 local autoTargetActive = false
 local targetPlayer = nil
@@ -137,7 +147,7 @@ local Folder = Instance.new("Folder")
 Folder.Name = "HerobrineBringFolder"
 Folder.Parent = Workspace
 
-local AnchorPart = Instance.new("Part")
+AnchorPart = Instance.new("Part")
 AnchorPart.Name = "BringAnchor"
 AnchorPart.Anchored = true
 AnchorPart.CanCollide = false
@@ -145,7 +155,7 @@ AnchorPart.Transparency = 1
 AnchorPart.Size = Vector3.new(0.1, 0.1, 0.1)
 AnchorPart.Parent = Folder
 
-local Attachment1 = Instance.new("Attachment")
+Attachment1 = Instance.new("Attachment")
 Attachment1.Parent = AnchorPart
 
 if not getgenv().Network then
@@ -175,7 +185,7 @@ if not getgenv().Network then
             for _, Part in pairs(getgenv().Network.BaseParts) do
                 if Part and Part:IsDescendantOf(Workspace) then
                     pcall(function()
-                        Part.Velocity = getgenv().Network.Velocity   -- [FIX] было AssemblyLinearVelocity
+                        Part.Velocity = getgenv().Network.Velocity
                     end)
                 end
             end
@@ -200,8 +210,8 @@ RunService.RenderStepped:Connect(function()
     for _, Part in ipairs(baseParts) do
         if Part and Part:IsDescendantOf(Workspace) then
             pcall(function()
-                if Part.Velocity ~= targetVel then               -- [FIX] было AssemblyLinearVelocity
-                    Part.Velocity = targetVel                    -- [FIX]
+                if Part.Velocity ~= targetVel then
+                    Part.Velocity = targetVel
                 end
             end)
         end
@@ -216,6 +226,7 @@ local function ForcePart(v)
 
         if v:IsDescendantOf(LocalPlayer.Character) then return end
         if v:GetAttribute("ThreeBallPart") then return end
+        if v:GetAttribute("HerobrineBallBring") then return end
         if v:FindFirstAncestor("ThreeBallsFolder") then return end
         if v:FindFirstAncestor("BallBringFolder") then return end
 
@@ -233,7 +244,7 @@ local function ForcePart(v)
 
         local Torque = Instance.new("Torque", v)
         Torque.Name = "HerobrineBringTorque"
-        Torque.Torque = Vector3.new(100000, 100000, 100000)      -- [FIX] было math.huge
+        Torque.Torque = Vector3.new(100000, 100000, 100000)
 
         local AlignPosition = Instance.new("AlignPosition", v)
         AlignPosition.Name = "HerobrineBringAlign"
@@ -243,7 +254,7 @@ local function ForcePart(v)
         Torque.Attachment0 = Attachment2
         AlignPosition.MaxForce = math.huge
         AlignPosition.MaxVelocity = math.huge
-        AlignPosition.Responsiveness = 200                        -- [FIX] было 300
+        AlignPosition.Responsiveness = 200
         AlignPosition.Attachment0 = Attachment2
         AlignPosition.Attachment1 = Attachment1
     end
@@ -308,26 +319,72 @@ local function StopBring()
         LocalPlayer.ReplicationFocus = Workspace
     end)
 
-    SERVER_BALL_MODE = false
-
-    if ballsActive then
-        BALL_SPIN = 2
-        BALL_SPEED = BALL_SPIN * 15
-        BALL_DISTANCE = 46
-        BALL_HEIGHT = 36
-        if speedBox then speedBox.Text = tostring(BALL_SPIN) end
-        if distanceBox then distanceBox.Text = tostring(BALL_DISTANCE) end
-    end
-
-    if ballBringActive then
-        releaseBallBring()
-    end
+    if releaseBallBring then releaseBallBring() end
 end
 
-local function getNextTarget(exclude)
+-- ==================== BALL-BRING ====================
+local ballBringFolder = nil
+local ballBringParts = {}
+local ballBringAnchors = {}
+local ballBringTargets = {}
+local ballBringConn = nil
+
+local MAX_CONTROLLED_BALLS = 500
+local BALL_BRING_SPEED = 500
+local BALL_BRING_P = 60000
+local BALL_BRING_D = 1500
+
+local function isFreeUnanchored(part)
+    if not part:IsA("BasePart") then return false end
+    if part.Anchored then return false end
+    local asm = part.AssemblyRootPart
+    if asm and asm ~= part and asm.Anchored then return false end
+    if part.Name == "Handle" then return false end
+    if part:GetAttribute("ThreeBallPart") then return false end
+    if part:GetAttribute("HerobrineBallBring") then return false end
+    if part:GetAttribute("HerobrineBringOwned") then return false end
+    if part:FindFirstAncestor("HerobrineBringFolder") then return false end
+    if part:FindFirstAncestor("ThreeBallsFolder") then return false end
+    if part:FindFirstAncestor("BallBringFolder") then return false end
+    local model = part:FindFirstAncestorOfClass("Model")
+    while model do
+        if model:FindFirstChildOfClass("Humanoid") then
+            return false
+        end
+        model = model.Parent and model.Parent:FindFirstAncestorOfClass("Model")
+    end
+    local parent = part.Parent
+    if parent and (parent:FindFirstChildOfClass("Humanoid") or parent:FindFirstChild("Head")) then
+        return false
+    end
+    return true
+end
+
+local function collectUnanchored()
+    local list = {}
+    for _, inst in ipairs(Workspace:GetDescendants()) do
+        if isFreeUnanchored(inst) then
+            table.insert(list, inst)
+        end
+    end
+    return list
+end
+
+local function isPlayerBrought(player)
+    if not player then return true end
+    if player.Parent == nil then return true end
+    if player:GetAttribute("HerobrineBring") then return true end
+    if not player.Character then return true end
+    local hum = player.Character:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return true end
+    return false
+end
+
+local function getNextFreeTarget(excludeSet)
+    excludeSet = excludeSet or {}
     local list = {}
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer and p ~= exclude and not p:GetAttribute("HerobrineBring") then
+        if p ~= LocalPlayer and not excludeSet[p] and not p:GetAttribute("HerobrineBring") and not isPlayerBrought(p) then
             table.insert(list, p)
         end
     end
@@ -335,59 +392,261 @@ local function getNextTarget(exclude)
     return list[math.random(1, #list)]
 end
 
-enforceServerBalls = function()
-    if not SERVER_BALL_MODE then return end
+local function claimBallBringPart(part)
+    local oldCollide = part.CanCollide
+    local oldProperties = part.CustomPhysicalProperties
+    part:SetAttribute("HerobrineBallBring", true)
+    part:SetAttribute("HerobrineBringOwned", true)
 
-    if #controlledBalls > SERVER_BALL_COUNT then
-        local toRelease = {}
-        for i = SERVER_BALL_COUNT + 1, #controlledBalls do
-            table.insert(toRelease, controlledBalls[i])
-        end
-        for _, item in ipairs(toRelease) do
-            local part = item.part
-            if part and part.Parent then
-                pcall(function()
-                    part:SetAttribute("ThreeBallPart", nil)
-                    clearConstraints(part)
-                    if item.oldCollide ~= nil then part.CanCollide = item.oldCollide end
-                    if item.oldProperties ~= nil then part.CustomPhysicalProperties = item.oldProperties end
-                end)
-            elseif part then
-                pcall(function() part:SetAttribute("ThreeBallPart", nil) end)
+    local net = getgenv().Network
+    if net and net.BaseParts then
+        for i = #net.BaseParts, 1, -1 do
+            if net.BaseParts[i] == part then
+                table.remove(net.BaseParts, i)
             end
-            if part then removeFromNetwork(part) end
-        end
-        while #controlledBalls > SERVER_BALL_COUNT do
-            table.remove(controlledBalls)
         end
     end
 
-    if #ballBringParts > SERVER_BALL_COUNT then
-        local toRelease = {}
-        for i = SERVER_BALL_COUNT + 1, #ballBringParts do
-            table.insert(toRelease, ballBringParts[i])
+    for _, child in ipairs(part:GetChildren()) do
+        if child:IsA("BodyMover") or child:IsA("RocketPropulsion") or child:IsA("AlignPosition") or child:IsA("Torque") then
+            child:Destroy()
         end
-        for _, item in ipairs(toRelease) do
+    end
+
+    part.CanCollide = false
+    part.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0, 0, 0)
+    pcall(function()
+        part.AssemblyLinearVelocity = Vector3.zero
+        part.AssemblyAngularVelocity = Vector3.zero
+    end)
+
+    local mover = Instance.new("BodyPosition")
+    mover.Name = "BallBringMover"
+    mover.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+    mover.P = BALL_BRING_P
+    mover.D = BALL_BRING_D
+    mover.Position = part.Position
+    mover.Parent = part
+
+    local gyro = Instance.new("BodyGyro")
+    gyro.Name = "BallBringGyro"
+    gyro.MaxTorque = Vector3.zero
+    gyro.P = 20000
+    gyro.D = 800
+    gyro.Parent = part
+
+    return {
+        part = part,
+        mover = mover,
+        gyro = gyro,
+        oldCollide = oldCollide,
+        oldProperties = oldProperties,
+    }
+end
+
+releaseBallBring = function()
+    ballBringActive = false
+    if ballBringConn then ballBringConn:Disconnect() ballBringConn = nil end
+
+    for _, item in ipairs(ballBringParts) do
+        local part = item.part
+        if part and part.Parent then
+            pcall(function()
+                part:SetAttribute("HerobrineBallBring", nil)
+                part:SetAttribute("HerobrineBringOwned", nil)
+                for _, child in ipairs(part:GetChildren()) do
+                    if child:IsA("BodyMover") or child:IsA("AlignPosition") or child:IsA("Torque") then
+                        child:Destroy()
+                    end
+                end
+                if item.oldCollide ~= nil then part.CanCollide = item.oldCollide end
+                if item.oldProperties ~= nil then part.CustomPhysicalProperties = item.oldProperties end
+            end)
+        end
+    end
+    ballBringParts = {}
+
+    for _, anchor in ipairs(ballBringAnchors) do
+        if anchor and anchor.Parent then anchor:Destroy() end
+    end
+    ballBringAnchors = {}
+
+    ballBringTargets = {}
+
+    if ballBringFolder then
+        ballBringFolder:Destroy()
+        ballBringFolder = nil
+    end
+end
+
+local function startBallBring(numTargets)
+    releaseBallBring()
+
+    ballBringTargets = {}
+    if numTargets == 1 then
+        if not targetPlayer or isPlayerBrought(targetPlayer) then return end
+        table.insert(ballBringTargets, targetPlayer)
+    else
+        local exclude = {}
+        for i = 1, numTargets do
+            local p = getNextFreeTarget(exclude)
+            if p then
+                table.insert(ballBringTargets, p)
+                exclude[p] = true
+            end
+        end
+    end
+
+    if #ballBringTargets == 0 then return end
+
+    ballBringActive = true
+    ballBringFolder = Instance.new("Folder")
+    ballBringFolder.Name = "BallBringFolder"
+    ballBringFolder.Parent = Workspace
+
+    ballBringParts = {}
+    ballBringAnchors = {}
+
+    for i = 1, #ballBringTargets do
+        local anchor = Instance.new("Part")
+        anchor.Name = "BallBringAnchor_" .. i
+        anchor.Anchored = true
+        anchor.CanCollide = false
+        anchor.CanTouch = false
+        anchor.CanQuery = false
+        anchor.Transparency = 1
+        anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+        anchor.Parent = ballBringFolder
+        table.insert(ballBringAnchors, anchor)
+    end
+
+    local taken = {}
+    local found = collectUnanchored()
+    for _, part in ipairs(found) do
+        if #ballBringParts >= MAX_CONTROLLED_BALLS then break end
+        local assembly = part.AssemblyRootPart or part
+        if not taken[assembly] then
+            taken[assembly] = true
+            table.insert(ballBringParts, claimBallBringPart(part))
+        end
+    end
+
+    task.spawn(function()
+        while ballBringActive do
+            task.wait(0.5)
+            if not ballBringActive then return end
+            for _, part in ipairs(collectUnanchored()) do
+                if #ballBringParts >= MAX_CONTROLLED_BALLS then break end
+                local assembly = part.AssemblyRootPart or part
+                if not taken[assembly] then
+                    taken[assembly] = true
+                    table.insert(ballBringParts, claimBallBringPart(part))
+                end
+            end
+        end
+    end)
+
+    local spin = 0
+    ballBringConn = RunService.Heartbeat:Connect(function(dt)
+        if not ballBringActive then return end
+
+        -- Проверка и переключение целей
+        for i = 1, #ballBringTargets do
+            if isPlayerBrought(ballBringTargets[i]) then
+                local exclude = {}
+                for j = 1, #ballBringTargets do
+                    if j ~= i then exclude[ballBringTargets[j]] = true end
+                end
+                exclude[ballBringTargets[i]] = true
+                local nextP = getNextFreeTarget(exclude)
+                if nextP then
+                    ballBringTargets[i] = nextP
+                else
+                    ballBringTargets[i] = nil
+                end
+            end
+        end
+
+        local anyTarget = false
+        for _, t in ipairs(ballBringTargets) do
+            if t then anyTarget = true break end
+        end
+        if not anyTarget then
+            releaseBallBring()
+            return
+        end
+
+        spin = (spin + dt * BALL_BRING_SPEED) % (math.pi * 2)
+
+        local targetPositions = {}
+        for i, t in ipairs(ballBringTargets) do
+            if t and t.Character then
+                local hrp = t.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    targetPositions[i] = hrp.Position
+                end
+            end
+        end
+
+        if #ballBringParts == 0 then return end
+
+        local numBalls = #ballBringAnchors
+        local perBall = math.ceil(#ballBringParts / math.max(numBalls, 1))
+
+        for i, item in ipairs(ballBringParts) do
             local part = item.part
             if part and part.Parent then
-                pcall(function()
-                    part:SetAttribute("HerobrineBallBring", nil)
-                    clearConstraints(part)
-                    if item.oldCollide ~= nil then part.CanCollide = item.oldCollide end
-                    if item.oldProperties ~= nil then part.CustomPhysicalProperties = item.oldProperties end
-                end)
+                local ballIdx = math.floor((i - 1) / perBall) + 1
+                if ballIdx > numBalls then ballIdx = numBalls end
+                local anchor = ballBringAnchors[ballIdx]
+                local targetPos = targetPositions[ballIdx]
+                local targetPlayerRef = ballBringTargets[ballIdx]
+
+                if anchor and anchor.Parent and targetPos then
+                    local dist = (targetPos - anchor.Position).Magnitude
+                    local desiredPos
+
+                    if dist > 20 then
+                        desiredPos = targetPos
+                    else
+                        desiredPos = targetPos + Vector3.new(
+                            math.cos(spin + i) * 0.3,
+                            math.sin(spin + i * 1.3) * 0.3,
+                            math.cos(spin + i * 0.7) * 0.3
+                        )
+                    end
+
+                    anchor.CFrame = CFrame.new(desiredPos)
+
+                    if targetPlayerRef and not isPlayerBrought(targetPlayerRef) then
+                        pcall(function()
+                            item.mover.Position = desiredPos
+                            part.AssemblyLinearVelocity = Vector3.zero
+                            part.AssemblyAngularVelocity = Vector3.zero
+                        end)
+                    end
+                end
             end
-            if part then removeFromNetwork(part) end
         end
-        while #ballBringParts > SERVER_BALL_COUNT do
-            table.remove(ballBringParts)
+    end)
+end
+
+-- ==================== PLAYER TARGETING ====================
+local function getPlayer(name)
+    local word = string.gsub(name, "%s+", "")
+    if string.lower(word) == "me" or word == "ми" or word == "Ми" or word == "МИ" then
+        return LocalPlayer
+    end
+    local lower = string.lower(name)
+    for _, p in pairs(Players:GetPlayers()) do
+        if string.find(string.lower(p.Name), lower) or string.find(string.lower(p.DisplayName), lower) then
+            return p
         end
     end
 end
 
 local function SetTarget(player)
     if not player or (player ~= LocalPlayer and player:GetAttribute("HerobrineBring")) then return end
-
     targetPlayer = player
     humanoidRootPart = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 
@@ -401,7 +660,9 @@ local function SetTarget(player)
                 if autoTargetActive then
                     task.defer(function()
                         task.wait(0.6)
-                        local nextP = getNextTarget(player)
+                        local exclude = {}
+                        exclude[player] = true
+                        local nextP = getNextFreeTarget(exclude)
                         if nextP then
                             SetTarget(nextP)
                             if updateStatus then updateStatus() end
@@ -425,48 +686,19 @@ local function SetTarget(player)
     end
 
     if not blackHoleActive then StartBring() end
-
-    if ballsActive and SERVER_BALL_MODE then
-        BALL_SPIN = 500
-        BALL_SPEED = BALL_SPIN * 15
-        BALL_DISTANCE = 3
-        BALL_HEIGHT = 0
-        Model.index = 1
-        Model.cycle = 1
-        if speedBox then speedBox.Text = tostring(BALL_SPIN) end
-        if distanceBox then distanceBox.Text = tostring(BALL_DISTANCE) end
-    end
-
-    if SERVER_BALL_MODE then
-        task.defer(function()
-            enforceServerBalls()
-        end)
-    end
 end
 
 local function StartTargetServer()
     if autoTargetActive then return end
     autoTargetActive = true
-    SERVER_BALL_MODE = true
-    local first = getNextTarget(nil)
+    local exclude = {}
+    local first = getNextFreeTarget(exclude)
     if first then
         SetTarget(first)
+        if ballBringActive then releaseBallBring() end
+        startBallBring(4)
     else
         autoTargetActive = false
-        SERVER_BALL_MODE = false
-    end
-end
-
-local function getPlayer(name)
-    local word = string.gsub(name, "%s+", "")
-    if string.lower(word) == "me" or word == "ми" or word == "Ми" or word == "МИ" then
-        return LocalPlayer
-    end
-    local lower = string.lower(name)
-    for _, p in pairs(Players:GetPlayers()) do
-        if string.find(string.lower(p.Name), lower) or string.find(string.lower(p.DisplayName), lower) then
-            return p
-        end
     end
 end
 
@@ -501,7 +733,7 @@ local function styleButton(btn)
     hookButton(btn, playDing)
 end
 
--- ==================== GUI ====================
+-- ==================== GUI 1: HEROBRINE BRING ====================
 for _, old in ipairs(CoreGui:GetChildren()) do
     if old.Name == "HerobrineBringGUI" or old.Name == "ThreeBallsGUI" or old.Name == "HerobrineHideGUI" then
         old:Destroy()
@@ -819,7 +1051,7 @@ Players.PlayerRemoving:Connect(function(player)
     end
 end)
 
--- List logic
+-- List
 local function clearList()
     for _, c in ipairs(scroll:GetChildren()) do
         if c:IsA("Frame") then c:Destroy() end
@@ -923,6 +1155,7 @@ textBox:GetPropertyChangedSignal("Text"):Connect(function()
     end
 end)
 
+-- Stop Bring window
 local stopFrame = Instance.new("Frame")
 stopFrame.Size = UDim2.new(0, 150, 0, 42)
 stopFrame.Position = UDim2.new(0.5, -75, 0.8, 0)
@@ -945,15 +1178,12 @@ updateStatus = function()
     if autoTargetActive and targetPlayer then
         statusLabel.Text = "Server: " .. targetPlayer.Name
         statusLabel.TextColor3 = Color3.fromRGB(255, 200, 80)
-        mainFrame.Size = UDim2.new(0, 210, 0, 175)
     elseif blackHoleActive and targetPlayer then
         statusLabel.Text = "Target: " .. targetPlayer.Name
         statusLabel.TextColor3 = Color3.fromRGB(140, 255, 160)
-        mainFrame.Size = UDim2.new(0, 210, 0, 175)
     else
         statusLabel.Text = "Status: Off"
         statusLabel.TextColor3 = WHITE
-        mainFrame.Size = UDim2.new(0, 210, 0, 175)
     end
 end
 
@@ -970,10 +1200,11 @@ bringBtn.MouseButton1Click:Connect(function()
     local p = getPlayer(textBox.Text)
     if p then
         autoTargetActive = false
-        SERVER_BALL_MODE = false
         SetTarget(p)
         textBox.Text = p.Name
         updateStatus()
+        if ballBringActive then releaseBallBring() end
+        startBallBring(1)
     else
         textBox.Text = "Not found"
     end
@@ -984,10 +1215,11 @@ textBox.FocusLost:Connect(function(enter)
         local p = getPlayer(textBox.Text)
         if p then
             autoTargetActive = false
-            SERVER_BALL_MODE = false
             SetTarget(p)
             textBox.Text = p.Name
             updateStatus()
+            if ballBringActive then releaseBallBring() end
+            startBallBring(1)
         end
     end
 end)
@@ -1007,11 +1239,12 @@ targetBtn.Activated:Connect(function()
     if not currentDetailPlayer or not currentDetailPlayer.Parent then return end
     playBloop()
     autoTargetActive = false
-    SERVER_BALL_MODE = false
     SetTarget(currentDetailPlayer)
     textBox.Text = currentDetailPlayer.Name
     detailFrame.Visible = false
     updateStatus()
+    if ballBringActive then releaseBallBring() end
+    startBallBring(1)
 end)
 
 stopWindowBtn.Activated:Connect(function()
@@ -1019,7 +1252,7 @@ stopWindowBtn.Activated:Connect(function()
     updateStatus()
 end)
 
--- ==================== МОДЕЛИ ====================
+-- ==================== GUI 2: MODELS (отдельно) ====================
 local BALL_DISTANCE = 46
 local BALL_HEIGHT = 36
 local BALL_SPIN = 2
@@ -1027,7 +1260,6 @@ local LONG_RATIO = 3
 local SHORT_WIDTH = 1.5
 local PULL_TIME = 0.5
 local BALL_SPEED = 30
-local MAX_CONTROLLED_BALLS = 500
 
 local BODYPOSITION_P = 60000 * 2
 local BODYGYRO_P = 20000 * 2
@@ -1035,7 +1267,6 @@ local BODYGYRO_P = 20000 * 2
 local ballsActive = false
 local ballsFolder = nil
 local ballsConn = nil
-local ballsAddedConn = nil
 local controlledBalls = {}
 local distanceBox, speedBox
 
@@ -1050,13 +1281,15 @@ local function isCharacterPart(part)
     return false
 end
 
-local function isFreeUnanchored(part)
+local function isFreeForModels(part)
     if not part:IsA("BasePart") then return false end
     if part.Anchored then return false end
     local asm = part.AssemblyRootPart
     if asm and asm ~= part and asm.Anchored then return false end
     if part.Name == "Handle" then return false end
     if part:GetAttribute("ThreeBallPart") then return false end
+    if part:GetAttribute("HerobrineBallBring") then return false end
+    if part:GetAttribute("HerobrineBringOwned") then return false end
     if part:FindFirstAncestor("HerobrineBringFolder") then return false end
     if part:FindFirstAncestor("ThreeBallsFolder") then return false end
     if part:FindFirstAncestor("BallBringFolder") then return false end
@@ -1068,10 +1301,10 @@ local function isFreeUnanchored(part)
     return true
 end
 
-local function collectUnanchored()
+local function collectForModels()
     local list = {}
     for _, inst in ipairs(Workspace:GetDescendants()) do
-        if isFreeUnanchored(inst) then
+        if isFreeForModels(inst) then
             local vol = inst.Size.X * inst.Size.Y * inst.Size.Z
             local score = vol
             if inst:IsA("Part") and inst.Shape == Enum.PartType.Ball then
@@ -1084,16 +1317,6 @@ local function collectUnanchored()
         return a.score < b.score
     end)
     return list
-end
-
-local function removeFromNetwork(part)
-    local net = getgenv().Network
-    if not net or not net.BaseParts then return end
-    for i = #net.BaseParts, 1, -1 do
-        if net.BaseParts[i] == part then
-            table.remove(net.BaseParts, i)
-        end
-    end
 end
 
 local function clearConstraints(part)
@@ -1110,10 +1333,6 @@ local function releaseBalls()
         ballsConn:Disconnect()
         ballsConn = nil
     end
-    if ballsAddedConn then
-        ballsAddedConn:Disconnect()
-        ballsAddedConn = nil
-    end
     for _, item in ipairs(controlledBalls) do
         local part = item.part
         if part and part.Parent then
@@ -1127,13 +1346,6 @@ local function releaseBalls()
                     part.CustomPhysicalProperties = item.oldProperties
                 end
             end)
-        elseif part then
-            pcall(function()
-                part:SetAttribute("ThreeBallPart", nil)
-            end)
-        end
-        if part then
-            removeFromNetwork(part)
         end
     end
     controlledBalls = {}
@@ -1148,7 +1360,6 @@ local function claimPart(part)
     local oldProperties = part.CustomPhysicalProperties
 
     part:SetAttribute("ThreeBallPart", true)
-    removeFromNetwork(part)
     clearConstraints(part)
 
     part.CanCollide = false
@@ -1167,10 +1378,6 @@ local function claimPart(part)
     anchor.Transparency = 1
     anchor.Size = Vector3.new(0.2, 0.2, 0.2)
     anchor.Parent = ballsFolder
-
-    local anchorAtt = Instance.new("Attachment")
-    anchorAtt.Name = "OrbitTarget"
-    anchorAtt.Parent = anchor
 
     local partAtt = Instance.new("Attachment")
     partAtt.Name = "ThreeBallAtt"
@@ -1217,7 +1424,7 @@ local function claimPart(part)
     }
 end
 
-local Model = { on = false, index = 1, cycle = 1, number = 1, gap = 20,
+local Model = { on = false, index = 1, cycle = 1, gap = 20,
     names = { "Magic", "Galax", "Pattern" }, cycles = { 1, 2, 2 } }
 
 function Model.draw(items, move, hrp, spin)
@@ -1227,7 +1434,6 @@ function Model.draw(items, move, hrp, spin)
     Model.last = now
     local t = Model.angle
     local base = CFrame.lookAt(hrp.Position, hrp.Position + hrp.CFrame.LookVector * Vector3.new(1, 0, 1))
-    local front = base * CFrame.new(0, 14 * k, -40 * k)
 
     local function sphere(list, center, radius)
         for i, item in ipairs(list) do
@@ -1325,9 +1531,7 @@ function Model.draw(items, move, hrp, spin)
             table.insert(segments, { a, b })
         end
         if Model.cycle == 1 then
-            for i = 1, 6 do
-                link(centers[i], c)
-            end
+            for i = 1, 6 do link(centers[i], c) end
             for i = 1, 4 do
                 link(centers[i], centers[i % 4 + 1])
                 link(centers[i], centers[5])
@@ -1367,16 +1571,15 @@ local function startBalls()
         return false, "character"
     end
 
-    local found = collectUnanchored()
+    local found = collectForModels()
     ballsFolder = Instance.new("Folder")
     ballsFolder.Name = "ThreeBallsFolder"
     ballsFolder.Parent = Workspace
 
     controlledBalls = {}
     local taken = {}
-    local limit = SERVER_BALL_MODE and SERVER_BALL_COUNT or MAX_CONTROLLED_BALLS
     for _, entry in ipairs(found) do
-        if #controlledBalls >= limit then break end
+        if #controlledBalls >= MAX_CONTROLLED_BALLS then break end
         local assembly = entry.part.AssemblyRootPart or entry.part
         if not taken[assembly] then
             taken[assembly] = true
@@ -1392,26 +1595,20 @@ local function startBalls()
     end
     task.spawn(function()
         while running() do
-            for _, entry in ipairs(collectUnanchored()) do
+            for _, entry in ipairs(collectForModels()) do
                 if not running() then return end
-                local currentLimit = SERVER_BALL_MODE and SERVER_BALL_COUNT or MAX_CONTROLLED_BALLS
-                if #controlledBalls >= currentLimit then break end
+                if #controlledBalls >= MAX_CONTROLLED_BALLS then break end
                 local assembly = entry.part.AssemblyRootPart or entry.part
                 if not taken[assembly] then
                     taken[assembly] = true
-                    local item = claimPart(entry.part)
-                    table.insert(controlledBalls, item)
+                    table.insert(controlledBalls, claimPart(entry.part))
                 end
-            end
-            if SERVER_BALL_MODE and #controlledBalls > SERVER_BALL_COUNT then
-                enforceServerBalls()
             end
             task.wait(0.5)
         end
     end)
 
     local spin = 0
-    local selfSpin = 0
     ballsConn = RunService.Heartbeat:Connect(function(dt)
         if not ballsActive then return end
 
@@ -1426,7 +1623,6 @@ local function startBalls()
         if not hrp then return end
 
         spin = (spin + dt * BALL_SPEED / math.max(BALL_DISTANCE, 0.1)) % (math.pi * 2)
-        selfSpin = (selfSpin + dt * BALL_SPIN) % (math.pi * 2)
 
         local function move(item, pos, look)
             local part = item.part
@@ -1438,7 +1634,7 @@ local function startBalls()
             item.anchor.CFrame = CFrame.new(pos)
             pcall(function()
                 item.mover.Position = pos
-                part.Velocity = getgenv().Network.Velocity                  -- [FIX] было AssemblyLinearVelocity
+                part.Velocity = getgenv().Network.Velocity
                 if look then
                     item.gyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
                     item.gyro.CFrame = look * item.turn
@@ -1455,206 +1651,7 @@ local function startBalls()
     return true
 end
 
--- ==================== BALL-BRING (Model: off) ====================
-local ballBringActive = false
-local ballBringFolder = nil
-local ballBringConn = nil
-local ballBringAddedConn = nil
-local ballBringParts = {}
-
-local BALL_BRING_DISTANCE = 0.5
-local BALL_BRING_HEIGHT = 0
-local BALL_BRING_SPIN = 500
-local BALL_BRING_P = 60000         -- [FIX] было 120000 — снизили, чтобы не трясло
-local BALL_BRING_D = 1500
-
-local BALL_BRING_NORMAL_DISTANCE = 8
-local BALL_BRING_NORMAL_HEIGHT = 8
-local BALL_BRING_NORMAL_SPIN = 4
-
-local function releaseBallBring()
-    ballBringActive = false
-    if ballBringConn then ballBringConn:Disconnect() ballBringConn = nil end
-    if ballBringAddedConn then ballBringAddedConn:Disconnect() ballBringAddedConn = nil end
-    for _, item in ipairs(ballBringParts) do
-        local part = item.part
-        if part and part.Parent then
-            pcall(function()
-                part:SetAttribute("HerobrineBallBring", nil)
-                clearConstraints(part)
-                if item.oldCollide ~= nil then part.CanCollide = item.oldCollide end
-                if item.oldProperties ~= nil then part.CustomPhysicalProperties = item.oldProperties end
-            end)
-        end
-        if part then removeFromNetwork(part) end
-    end
-    ballBringParts = {}
-    if ballBringFolder then
-        ballBringFolder:Destroy()
-        ballBringFolder = nil
-    end
-end
-
-local function claimBallBringPart(part)
-    local oldCollide = part.CanCollide
-    local oldProperties = part.CustomPhysicalProperties
-    part:SetAttribute("HerobrineBallBring", true)
-    removeFromNetwork(part)
-    clearConstraints(part)
-    part.CanCollide = false
-    -- [FIX] Density = 1 (было 0.01) — стабильнее
-    part.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0, 0, 0)
-    pcall(function()
-        part.AssemblyLinearVelocity = Vector3.zero
-        part.AssemblyAngularVelocity = Vector3.zero
-    end)
-
-    local anchor = Instance.new("Part")
-    anchor.Name = "BallBringAnchor"
-    anchor.Anchored = true
-    anchor.CanCollide = false
-    anchor.CanTouch = false
-    anchor.CanQuery = false
-    anchor.Transparency = 1
-    anchor.Size = Vector3.new(0.2, 0.2, 0.2)
-    anchor.Parent = ballBringFolder
-
-    local partAtt = Instance.new("Attachment")
-    partAtt.Name = "ThreeBallAtt"
-    partAtt.Parent = part
-
-    local mover = Instance.new("BodyPosition")
-    mover.Name = "ThreeBallMover"
-    mover.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-    mover.P = BALL_BRING_P
-    mover.D = BALL_BRING_D
-    mover.Position = part.Position
-    mover.Parent = part
-
-    local gyro = Instance.new("BodyGyro")
-    gyro.Name = "ThreeBallGyro"
-    gyro.MaxTorque = Vector3.zero
-    gyro.P = BODYGYRO_P
-    gyro.D = 800
-    gyro.Parent = part
-
-    return {
-        part = part,
-        anchor = anchor,
-        mover = mover,
-        gyro = gyro,
-        oldCollide = oldCollide,
-        oldProperties = oldProperties,
-    }
-end
-
-local function startBallBring()
-    if ballBringActive then return end
-    if not targetPlayer or not targetPlayer.Character then return end
-    local hrp = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-
-    ballBringActive = true
-    ballBringFolder = Instance.new("Folder")
-    ballBringFolder.Name = "BallBringFolder"
-    ballBringFolder.Parent = Workspace
-
-    ballBringParts = {}
-    local taken = {}
-
-    local limit = SERVER_BALL_MODE and SERVER_BALL_COUNT or MAX_CONTROLLED_BALLS
-    for _, entry in ipairs(collectUnanchored()) do
-        if #ballBringParts >= limit then break end
-        local assembly = entry.part.AssemblyRootPart or entry.part
-        if not taken[assembly] then
-            taken[assembly] = true
-            table.insert(ballBringParts, claimBallBringPart(entry.part))
-        end
-    end
-
-    local myFolder = ballBringFolder
-    local function running()
-        return ballBringActive and ballBringFolder == myFolder and targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
-    end
-
-    task.spawn(function()
-        while running() do
-            for _, entry in ipairs(collectUnanchored()) do
-                if not running() then return end
-                local currentLimit = SERVER_BALL_MODE and SERVER_BALL_COUNT or MAX_CONTROLLED_BALLS
-                if #ballBringParts >= currentLimit then break end
-                local assembly = entry.part.AssemblyRootPart or entry.part
-                if not taken[assembly] then
-                    taken[assembly] = true
-                    local item = claimBallBringPart(entry.part)
-                    table.insert(ballBringParts, item)
-                end
-            end
-            if SERVER_BALL_MODE and #ballBringParts > SERVER_BALL_COUNT then
-                enforceServerBalls()
-            end
-            task.wait(0.5)
-        end
-    end)
-
-    local spin = 0
-    ballBringConn = RunService.Heartbeat:Connect(function(dt)
-        if not ballBringActive then return end
-        local tgtHrp = targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
-        if not tgtHrp then return end
-
-        local useServer = SERVER_BALL_MODE
-        local distance = useServer and BALL_BRING_DISTANCE or BALL_BRING_NORMAL_DISTANCE
-        local height = useServer and BALL_BRING_HEIGHT or BALL_BRING_NORMAL_HEIGHT
-        local spinSpeed = useServer and BALL_BRING_SPIN or BALL_BRING_NORMAL_SPIN
-
-        spin = (spin + dt * spinSpeed) % (math.pi * 2)
-
-        local center = tgtHrp.Position
-
-        for i, item in ipairs(ballBringParts) do
-            local part = item.part
-            if part and part.Parent and item.anchor and item.anchor.Parent then
-                local y = 1 - 2 * ((i - 0.5) / math.max(#ballBringParts, 1))
-                local r = math.sqrt(math.max(0, 1 - y * y))
-                local a = i * 2.39996 + spin
-                local pos = center + Vector3.new(math.cos(a) * r, y, math.sin(a) * r) * distance
-                pos = Vector3.new(pos.X, pos.Y + height, pos.Z)
-
-                item.anchor.CFrame = CFrame.new(pos)
-                pcall(function()
-                    item.mover.Position = pos
-                    -- [FIX] Убрали AssemblyLinearVelocity = Velocity — оно перебивало BodyPosition
-                    -- [FIX] Вместо этого — сброс скоростей
-                    part.AssemblyLinearVelocity = Vector3.zero
-                    part.AssemblyAngularVelocity = Vector3.zero
-                end)
-            end
-        end
-    end)
-end
-
-local function updateBallBringState()
-    local shouldBallBring = (not ballsActive) and targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
-    if shouldBallBring and not ballBringActive then
-        startBallBring()
-    elseif not shouldBallBring and ballBringActive then
-        releaseBallBring()
-    end
-end
-
-task.spawn(function()
-    while true do
-        task.wait(0.3)
-        if blackHoleActive then
-            updateBallBringState()
-        elseif ballBringActive then
-            releaseBallBring()
-        end
-    end
-end)
-
--- окно моделей
+-- Окно моделей
 local ballsGui = Instance.new("ScreenGui")
 ballsGui.Name = "ThreeBallsGUI"
 ballsGui.ResetOnSpawn = false
