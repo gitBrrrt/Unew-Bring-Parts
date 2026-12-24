@@ -1,9 +1,3 @@
--- ============================================================
--- HEROBRINE BRING + MODELS (две независимые GUI)
--- 1) HerobrineBringGUI — Bring / Target Server / Ball-Bring
--- 2) ThreeBallsGUI    — модели (Magic / Galax / Pattern)
--- ============================================================
-
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
