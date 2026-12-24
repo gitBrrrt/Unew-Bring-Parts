@@ -10,7 +10,7 @@ LocalPlayer:SetAttribute("HerobrineBring", true)
 local WHITE = Color3.fromRGB(255, 255, 255)
 local PURPLE = Color3.fromRGB(35, 15, 55)
 
--- [FIX] Заранее объявляем функции/переменные, чтобы не было nil
+-- [FIX] Заранее объявляем функции/переменные
 local updateStatus
 local enforceServerBalls
 SERVER_BALL_MODE = false
@@ -192,7 +192,6 @@ if not getgenv().Network._AntiHijackConnected then
     end)
 end
 
--- [NEW] RenderStepped-перезапись Velocity — гарантированно после Heartbeat
 RunService.RenderStepped:Connect(function()
     if not blackHoleActive then return end
     local baseParts = getgenv().Network and getgenv().Network.BaseParts
@@ -319,6 +318,10 @@ local function StopBring()
         if speedBox then speedBox.Text = tostring(BALL_SPIN) end
         if distanceBox then distanceBox.Text = tostring(BALL_DISTANCE) end
     end
+
+    if ballBringActive then
+        releaseBallBring()
+    end
 end
 
 local function getNextTarget(exclude)
@@ -332,31 +335,53 @@ local function getNextTarget(exclude)
     return list[math.random(1, #list)]
 end
 
--- [FIX] enforceServerBalls — объявляем как local-переменную сверху, присваиваем здесь
 enforceServerBalls = function()
     if not SERVER_BALL_MODE then return end
-    if #controlledBalls <= SERVER_BALL_COUNT then return end
 
-    local toRelease = {}
-    for i = SERVER_BALL_COUNT + 1, #controlledBalls do
-        table.insert(toRelease, controlledBalls[i])
-    end
-    for _, item in ipairs(toRelease) do
-        local part = item.part
-        if part and part.Parent then
-            pcall(function()
-                part:SetAttribute("ThreeBallPart", nil)
-                clearConstraints(part)
-                if item.oldCollide ~= nil then part.CanCollide = item.oldCollide end
-                if item.oldProperties ~= nil then part.CustomPhysicalProperties = item.oldProperties end
-            end)
-        elseif part then
-            pcall(function() part:SetAttribute("ThreeBallPart", nil) end)
+    if #controlledBalls > SERVER_BALL_COUNT then
+        local toRelease = {}
+        for i = SERVER_BALL_COUNT + 1, #controlledBalls do
+            table.insert(toRelease, controlledBalls[i])
         end
-        if part then removeFromNetwork(part) end
+        for _, item in ipairs(toRelease) do
+            local part = item.part
+            if part and part.Parent then
+                pcall(function()
+                    part:SetAttribute("ThreeBallPart", nil)
+                    clearConstraints(part)
+                    if item.oldCollide ~= nil then part.CanCollide = item.oldCollide end
+                    if item.oldProperties ~= nil then part.CustomPhysicalProperties = item.oldProperties end
+                end)
+            elseif part then
+                pcall(function() part:SetAttribute("ThreeBallPart", nil) end)
+            end
+            if part then removeFromNetwork(part) end
+        end
+        while #controlledBalls > SERVER_BALL_COUNT do
+            table.remove(controlledBalls)
+        end
     end
-    while #controlledBalls > SERVER_BALL_COUNT do
-        table.remove(controlledBalls)
+
+    if #ballBringParts > SERVER_BALL_COUNT then
+        local toRelease = {}
+        for i = SERVER_BALL_COUNT + 1, #ballBringParts do
+            table.insert(toRelease, ballBringParts[i])
+        end
+        for _, item in ipairs(toRelease) do
+            local part = item.part
+            if part and part.Parent then
+                pcall(function()
+                    part:SetAttribute("HerobrineBallBring", nil)
+                    clearConstraints(part)
+                    if item.oldCollide ~= nil then part.CanCollide = item.oldCollide end
+                    if item.oldProperties ~= nil then part.CustomPhysicalProperties = item.oldProperties end
+                end)
+            end
+            if part then removeFromNetwork(part) end
+        end
+        while #ballBringParts > SERVER_BALL_COUNT do
+            table.remove(ballBringParts)
+        end
     end
 end
 
@@ -401,7 +426,6 @@ local function SetTarget(player)
 
     if not blackHoleActive then StartBring() end
 
-    -- [NEW] Узор НЕ сжимается при таргете — только если SERVER_BALL_MODE
     if ballsActive and SERVER_BALL_MODE then
         BALL_SPIN = 500
         BALL_SPEED = BALL_SPIN * 15
@@ -1037,6 +1061,7 @@ local function isFreeUnanchored(part)
     if part:GetAttribute("ThreeBallPart") then return false end
     if part:FindFirstAncestor("HerobrineBringFolder") then return false end
     if part:FindFirstAncestor("ThreeBallsFolder") then return false end
+    if part:FindFirstAncestor("BallBringFolder") then return false end
     if isCharacterPart(part) then return false end
     local parent = part.Parent
     if parent and (parent:FindFirstChildOfClass("Humanoid") or parent:FindFirstChild("Head")) then
@@ -1398,7 +1423,6 @@ local function startBalls()
             sethiddenproperty(LocalPlayer, "MaxSimulationRadius", math.huge)
         end)
 
-        -- [NEW] Узор рисуется ВОКРУГ ТЕБЯ, а не цели
         local hrp = nil
         local char = LocalPlayer.Character
         hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -1434,18 +1458,24 @@ local function startBalls()
     return true
 end
 
--- ==================== [NEW] BALL-BRING (когда узор выключен) ====================
--- Когда Model: off и есть targetPlayer — все свободные части собираются в шар вокруг цели
+-- ==================== BALL-BRING (Model: off) ====================
 local ballBringActive = false
 local ballBringFolder = nil
 local ballBringConn = nil
 local ballBringAddedConn = nil
 local ballBringParts = {}
-local BALL_BRING_DISTANCE = 8       -- радиус шара вокруг цели
-local BALL_BRING_HEIGHT = 8         -- высота
-local BALL_BRING_SPIN = 4           -- скорость вращения
-local BALL_BRING_P = 120000         -- P для BodyPosition
+
+-- [NEW] Параметры Ball-Bring (внутри торса при SERVER_BALL_MODE, иначе сфера)
+local BALL_BRING_DISTANCE = 0.5      -- внутри торса (при SERVER_BALL_MODE)
+local BALL_BRING_HEIGHT = 0
+local BALL_BRING_SPIN = 500
+local BALL_BRING_P = 120000
 local BALL_BRING_D = 1500
+
+-- Параметры для обычного Bring (не сервер) — сфера вокруг цели
+local BALL_BRING_NORMAL_DISTANCE = 8
+local BALL_BRING_NORMAL_HEIGHT = 8
+local BALL_BRING_NORMAL_SPIN = 4
 
 local function releaseBallBring()
     ballBringActive = false
@@ -1536,8 +1566,10 @@ local function startBallBring()
     ballBringParts = {}
     local taken = {}
 
+    -- [NEW] Лимит: 4 при SERVER_BALL_MODE, 500 иначе
+    local limit = SERVER_BALL_MODE and SERVER_BALL_COUNT or MAX_CONTROLLED_BALLS
     for _, entry in ipairs(collectUnanchored()) do
-        if #ballBringParts >= MAX_CONTROLLED_BALLS then break end
+        if #ballBringParts >= limit then break end
         local assembly = entry.part.AssemblyRootPart or entry.part
         if not taken[assembly] then
             taken[assembly] = true
@@ -1554,13 +1586,17 @@ local function startBallBring()
         while running() do
             for _, entry in ipairs(collectUnanchored()) do
                 if not running() then return end
-                if #ballBringParts >= MAX_CONTROLLED_BALLS then break end
+                local currentLimit = SERVER_BALL_MODE and SERVER_BALL_COUNT or MAX_CONTROLLED_BALLS
+                if #ballBringParts >= currentLimit then break end
                 local assembly = entry.part.AssemblyRootPart or entry.part
                 if not taken[assembly] then
                     taken[assembly] = true
                     local item = claimBallBringPart(entry.part)
                     table.insert(ballBringParts, item)
                 end
+            end
+            if SERVER_BALL_MODE and #ballBringParts > SERVER_BALL_COUNT then
+                enforceServerBalls()
             end
             task.wait(0.5)
         end
@@ -1572,17 +1608,26 @@ local function startBallBring()
         local tgtHrp = targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
         if not tgtHrp then return end
 
-        spin = (spin + dt * BALL_BRING_SPIN) % (math.pi * 2)
+        -- [NEW] При SERVER_BALL_MODE — шары ВНУТРИ торса (distance=0.5, height=0, spin=500)
+        -- Иначе — сфера вокруг цели (distance=8, height=8, spin=4)
+        local useServer = SERVER_BALL_MODE
+        local distance = useServer and BALL_BRING_DISTANCE or BALL_BRING_NORMAL_DISTANCE
+        local height = useServer and BALL_BRING_HEIGHT or BALL_BRING_NORMAL_HEIGHT
+        local spinSpeed = useServer and BALL_BRING_SPIN or BALL_BRING_NORMAL_SPIN
 
-        -- Все части собираются в сферу вокруг цели
+        spin = (spin + dt * spinSpeed) % (math.pi * 2)
+
+        local center = tgtHrp.Position
+
         for i, item in ipairs(ballBringParts) do
             local part = item.part
             if part and part.Parent and item.anchor and item.anchor.Parent then
-                local y = 1 - 2 * ((i - 0.5) / #ballBringParts)
+                local y = 1 - 2 * ((i - 0.5) / math.max(#ballBringParts, 1))
                 local r = math.sqrt(math.max(0, 1 - y * y))
                 local a = i * 2.39996 + spin
-                local pos = tgtHrp.Position + Vector3.new(math.cos(a) * r, y, math.sin(a) * r) * BALL_BRING_DISTANCE
-                pos = Vector3.new(pos.X, pos.Y + BALL_BRING_HEIGHT, pos.Z)
+                local pos = center + Vector3.new(math.cos(a) * r, y, math.sin(a) * r) * distance
+                pos = Vector3.new(pos.X, pos.Y + height, pos.Z)
+
                 item.anchor.CFrame = CFrame.new(pos)
                 pcall(function()
                     item.mover.Position = pos
@@ -1593,7 +1638,6 @@ local function startBallBring()
     end)
 end
 
--- [NEW] Проверка: если узор выключен и есть таргет → запустить ballBring, иначе — остановить
 local function updateBallBringState()
     local shouldBallBring = (not ballsActive) and targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
     if shouldBallBring and not ballBringActive then
@@ -1603,7 +1647,6 @@ local function updateBallBringState()
     end
 end
 
--- Периодическая проверка (каждые 0.3с)
 task.spawn(function()
     while true do
         task.wait(0.3)
