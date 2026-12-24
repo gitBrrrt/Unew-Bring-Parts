@@ -1,3 +1,11 @@
+-- ============================================================
+-- HEROBRINE BRING + MODELS (две независимые GUI)
+-- Ball-Bring: вращение 100 000 (Bring игрока + Target Server)
+-- Модели: BALL_SPIN = 2 (не трогаем)
+-- Target Server: 5 сек на игрока → переключение
+-- Усиленное удержание (Torque 500k, Responsiveness 300, HIJACK 0.05)
+-- ============================================================
+
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,7 +18,6 @@ LocalPlayer:SetAttribute("HerobrineBring", true)
 local WHITE = Color3.fromRGB(255, 255, 255)
 local PURPLE = Color3.fromRGB(35, 15, 55)
 
--- [FIX] Заранее объявляем
 local updateStatus
 local releaseBallBring
 local ballBringActive = false
@@ -47,9 +54,9 @@ local function hookButton(btn, soundFn)
     btn.Activated:Connect(soundFn or playDing)
 end
 
--- ==================== ANTIHIJACK ====================
+-- ==================== ANTIHIJACK (УСИЛЕН) ====================
 local ANTI_HIJACK = true
-local HIJACK_CHECK_INTERVAL = 0.15
+local HIJACK_CHECK_INTERVAL = 0.05
 local lastHijackCheck = 0
 
 local AnchorPart
@@ -76,10 +83,10 @@ local function enforceOwnership(part)
     if not torque then
         torque = Instance.new("Torque")
         torque.Name = "HerobrineBringTorque"
-        torque.Torque = Vector3.new(100000, 100000, 100000)
+        torque.Torque = Vector3.new(500000, 500000, 500000)
         torque.Parent = part
     else
-        torque.Torque = Vector3.new(100000, 100000, 100000)
+        torque.Torque = Vector3.new(500000, 500000, 500000)
     end
 
     local align = part:FindFirstChild("HerobrineBringAlign")
@@ -88,12 +95,12 @@ local function enforceOwnership(part)
         align.Name = "HerobrineBringAlign"
         align.MaxForce = math.huge
         align.MaxVelocity = math.huge
-        align.Responsiveness = 200
+        align.Responsiveness = 300
         align.Parent = part
     else
         align.MaxForce = math.huge
         align.MaxVelocity = math.huge
-        align.Responsiveness = 200
+        align.Responsiveness = 300
     end
 
     local att2 = part:FindFirstChild("HerobrineBringAtt")
@@ -238,7 +245,7 @@ local function ForcePart(v)
 
         local Torque = Instance.new("Torque", v)
         Torque.Name = "HerobrineBringTorque"
-        Torque.Torque = Vector3.new(100000, 100000, 100000)
+        Torque.Torque = Vector3.new(500000, 500000, 500000)
 
         local AlignPosition = Instance.new("AlignPosition", v)
         AlignPosition.Name = "HerobrineBringAlign"
@@ -248,7 +255,7 @@ local function ForcePart(v)
         Torque.Attachment0 = Attachment2
         AlignPosition.MaxForce = math.huge
         AlignPosition.MaxVelocity = math.huge
-        AlignPosition.Responsiveness = 200
+        AlignPosition.Responsiveness = 300
         AlignPosition.Attachment0 = Attachment2
         AlignPosition.Attachment1 = Attachment1
     end
@@ -284,7 +291,7 @@ local function StartBring()
 
     task.spawn(function()
         while blackHoleActive do
-            task.wait(0.1)
+            task.wait(0.05)
             if humanoidRootPart and humanoidRootPart.Parent then
                 pcall(function()
                     LocalPlayer.ReplicationFocus = humanoidRootPart
@@ -321,12 +328,14 @@ local ballBringFolder = nil
 local ballBringParts = {}
 local ballBringAnchors = {}
 local ballBringTargets = {}
+local ballBringTimers = {}
 local ballBringConn = nil
 
 local MAX_CONTROLLED_BALLS = 500
-local BALL_BRING_SPEED = 500
+local BALL_BRING_SPEED = 100000
 local BALL_BRING_P = 60000
 local BALL_BRING_D = 1500
+local TARGET_HOLD_TIME = 5.0
 
 local function isFreeUnanchored(part)
     if not part:IsA("BasePart") then return false end
@@ -424,9 +433,10 @@ local function claimBallBringPart(part)
 
     local gyro = Instance.new("BodyGyro")
     gyro.Name = "BallBringGyro"
-    gyro.MaxTorque = Vector3.zero
+    gyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
     gyro.P = 20000
     gyro.D = 800
+    gyro.CFrame = part.CFrame
     gyro.Parent = part
 
     return {
@@ -466,6 +476,7 @@ releaseBallBring = function()
     ballBringAnchors = {}
 
     ballBringTargets = {}
+    ballBringTimers = {}
 
     if ballBringFolder then
         ballBringFolder:Destroy()
@@ -477,15 +488,19 @@ local function startBallBring(numTargets)
     releaseBallBring()
 
     ballBringTargets = {}
+    ballBringTimers = {}
+
     if numTargets == 1 then
         if not targetPlayer or isPlayerBrought(targetPlayer) then return end
         table.insert(ballBringTargets, targetPlayer)
+        table.insert(ballBringTimers, os.clock() + TARGET_HOLD_TIME)
     else
         local exclude = {}
         for i = 1, numTargets do
             local p = getNextFreeTarget(exclude)
             if p then
                 table.insert(ballBringTargets, p)
+                table.insert(ballBringTimers, os.clock() + TARGET_HOLD_TIME)
                 exclude[p] = true
             end
         end
@@ -544,19 +559,30 @@ local function startBallBring(numTargets)
     ballBringConn = RunService.Heartbeat:Connect(function(dt)
         if not ballBringActive then return end
 
-        -- Проверка и переключение целей
+        local now = os.clock()
         for i = 1, #ballBringTargets do
-            if isPlayerBrought(ballBringTargets[i]) then
+            local t = ballBringTargets[i]
+            local needSwitch = false
+
+            if isPlayerBrought(t) then
+                needSwitch = true
+            elseif now >= (ballBringTimers[i] or 0) then
+                needSwitch = true
+            end
+
+            if needSwitch then
                 local exclude = {}
                 for j = 1, #ballBringTargets do
                     if j ~= i then exclude[ballBringTargets[j]] = true end
                 end
-                exclude[ballBringTargets[i]] = true
+                exclude[t] = true
                 local nextP = getNextFreeTarget(exclude)
                 if nextP then
                     ballBringTargets[i] = nextP
+                    ballBringTimers[i] = now + TARGET_HOLD_TIME
                 else
                     ballBringTargets[i] = nil
+                    ballBringTimers[i] = nil
                 end
             end
         end
@@ -615,8 +641,17 @@ local function startBallBring(numTargets)
                     if targetPlayerRef and not isPlayerBrought(targetPlayerRef) then
                         pcall(function()
                             item.mover.Position = desiredPos
+                            item.gyro.CFrame = part.CFrame * CFrame.Angles(
+                                spin * 0.01,
+                                spin * 0.01,
+                                spin * 0.01
+                            )
                             part.AssemblyLinearVelocity = Vector3.zero
-                            part.AssemblyAngularVelocity = Vector3.zero
+                            part.AssemblyAngularVelocity = Vector3.new(
+                                BALL_BRING_SPEED * 0.001,
+                                BALL_BRING_SPEED * 0.001,
+                                BALL_BRING_SPEED * 0.001
+                            )
                         end)
                     end
                 end
@@ -1045,7 +1080,6 @@ Players.PlayerRemoving:Connect(function(player)
     end
 end)
 
--- List
 local function clearList()
     for _, c in ipairs(scroll:GetChildren()) do
         if c:IsA("Frame") then c:Destroy() end
@@ -1249,7 +1283,7 @@ end)
 -- ==================== GUI 2: MODELS (отдельно) ====================
 local BALL_DISTANCE = 46
 local BALL_HEIGHT = 36
-local BALL_SPIN = 2
+local BALL_SPIN = 2                     -- НЕ трогаем (модели — отдельно)
 local LONG_RATIO = 3
 local SHORT_WIDTH = 1.5
 local PULL_TIME = 0.5
@@ -1456,7 +1490,7 @@ function Model.draw(items, move, hrp, spin)
         return rest
     end
 
-    if Model.index == 1 then -- Magic
+    if Model.index == 1 then
         local c = hrp.Position
         local top = c + Vector3.new(0, BALL_HEIGHT, 0)
         local bottom = c - Vector3.new(0, BALL_HEIGHT, 0)
@@ -1485,7 +1519,7 @@ function Model.draw(items, move, hrp, spin)
         end
         sphere(big[1], top, math.clamp(math.sqrt(#big[1]) * 1.5, 6, 14))
         sphere(big[2], bottom, math.clamp(math.sqrt(#big[2]) * 1.5, 6, 14))
-    elseif Model.index == 2 then -- Galax
+    elseif Model.index == 2 then
         local center = hrp.Position
         local R = 16
         local grow = Model.gap / 20
@@ -1512,7 +1546,7 @@ function Model.draw(items, move, hrp, spin)
             local a = math.floor((i - 1) / #radii) / perRing * math.pi * 2 + t
             move(item, (plane * CFrame.new(math.cos(a) * radii[n], 0, math.sin(a) * radii[n])).Position)
         end
-    else -- Pattern
+    else
         local c = hrp.Position
         local function around(angle, radius)
             return c + Vector3.new(math.cos(angle) * radius, 1, math.sin(angle) * radius)
@@ -1645,7 +1679,6 @@ local function startBalls()
     return true
 end
 
--- Окно моделей
 local ballsGui = Instance.new("ScreenGui")
 ballsGui.Name = "ThreeBallsGUI"
 ballsGui.ResetOnSpawn = false
