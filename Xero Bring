@@ -1,3 +1,11 @@
+-- ============================================================
+-- XERO BRING PART (Bring-система)
+-- Ball-Bring: Torque 1 000 000 + Density 0.01 + P 30000 + случайная угловая скорость
+-- − (свернуть) = 120×32 с "Bring"
+-- X (удалить) = удаляет GUI
+-- Model Part = каждый клик загружает заново
+-- ============================================================
+
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -278,7 +286,7 @@ local ballBringLoop = nil
 
 local MAX_CONTROLLED_BALLS = 300
 local BALL_BRING_SPEED = 100000
-local BALL_BRING_P = 60000
+local BALL_BRING_P = 30000   -- [FIX] было 60000 — меньше тяга
 local BALL_BRING_D = 1500
 local TARGET_HOLD_TIME = 5.0
 
@@ -355,7 +363,7 @@ local function claimBallBringPart(part)
     end
 
     part.CanCollide = false
-    part.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0, 0, 0)
+    part.CustomPhysicalProperties = PhysicalProperties.new(0.01, 0, 0, 0, 0)   -- [FIX] Density 0.01 — легче
     pcall(function()
         part.AssemblyLinearVelocity = Vector3.zero
         part.AssemblyAngularVelocity = Vector3.zero
@@ -369,10 +377,10 @@ local function claimBallBringPart(part)
     mover.Position = part.Position
     mover.Parent = part
 
-    -- [FIX] Без BodyGyro — только Torque (500k) — хаотичное вращение
+    -- [FIX] Torque 1 000 000 — сильнее
     local torque = Instance.new("Torque")
     torque.Name = "BallBringTorque"
-    torque.Torque = Vector3.new(500000, 500000, 500000)
+    torque.Torque = Vector3.new(1000000, 1000000, 1000000)
     torque.Parent = part
 
     return {
@@ -582,6 +590,12 @@ local function startBallBring(numTargets, enableViewAfter)
                         if targetPlayerRef and not isPlayerBrought(targetPlayerRef) then
                             pcall(function()
                                 item.mover.Position = desiredPos
+                                -- [FIX] Случайная угловая скорость — хаотичное вращение
+                                part.AssemblyAngularVelocity = Vector3.new(
+                                    math.random(-1000, 1000) * 0.01,
+                                    math.random(-1000, 1000) * 0.01,
+                                    math.random(-1000, 1000) * 0.01
+                                )
                                 part.AssemblyLinearVelocity = Vector3.zero
                             end)
                         end
