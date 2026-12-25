@@ -1,3 +1,11 @@
+-- ============================================================
+-- XERO BRING PART (Bring-система)
+-- Torque 500k + P 10 000 — вращение видно (как Shashlik)
+-- Bring — до Stop Bring (math.huge)
+-- Target Server — 5 сек на игрока
+-- Квадрат 36×36 — только "Bring", без X
+-- ============================================================
+
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -278,7 +286,7 @@ local ballBringLoop = nil
 
 local MAX_CONTROLLED_BALLS = 200
 local BALL_BRING_SPEED = 100000
-local BALL_BRING_P = 60000
+local BALL_BRING_P = 10000       -- [FIX] слабая тяга — Torque крутит видно
 local BALL_BRING_D = 500
 local TARGET_HOLD_TIME = 5.0
 local BALL_BRING_INTERVAL = 0.016
@@ -370,9 +378,10 @@ local function claimBallBringPart(part)
     mover.Position = part.Position
     mover.Parent = part
 
+    -- [FIX] Torque 500k — как Shashlik — вращение видно
     local torque = Instance.new("Torque")
     torque.Name = "BallBringTorque"
-    torque.Torque = Vector3.new(1000000, 1000000, 1000000)
+    torque.Torque = Vector3.new(500000, 500000, 500000)
     torque.Parent = part
 
     return {
@@ -578,7 +587,6 @@ local function startBallBring(numTargets, enableViewAfter)
                     local targetPlayerRef = ballBringTargets[ballIdx]
 
                     if anchor and anchor.Parent and targetPos then
-                        -- [FIX] Всегда к цели — никакого "dist > 20" / "dist <= 20"
                         local desiredPos = targetPos + Vector3.new(
                             math.cos(spin + i) * 0.3,
                             math.sin(spin + i * 1.3) * 0.3,
@@ -589,7 +597,6 @@ local function startBallBring(numTargets, enableViewAfter)
 
                         if targetPlayerRef and not isPlayerBrought(targetPlayerRef) then
                             pcall(function()
-                                -- [FIX] Не сбрасываем AssemblyLinearVelocity — только BodyPosition + Torque
                                 item.mover.Position = desiredPos
                             end)
                         end
@@ -1375,7 +1382,7 @@ end)
 -- ==================== − (свернуть в 36×36 "Bring") / X (удалить) ====================
 local collapsed = false
 local expandedSize = UDim2.new(0, 210, 0, 185)
-local collapsedSize = UDim2.new(0, 36, 0, 36)   -- [FIX] реальный квадрат
+local collapsedSize = UDim2.new(0, 36, 0, 36)
 
 local function setCollapsed(state)
     collapsed = state
@@ -1391,8 +1398,8 @@ local function setCollapsed(state)
     if state then
         mainFrame.Size = collapsedSize
         hideGuiBtn.Visible = false
-        deleteGuiBtn.Visible = false           -- [FIX] X скрыта в квадрате
-        title.Size = UDim2.new(1, 0, 1, 0)     -- [FIX] title на весь квадрат
+        deleteGuiBtn.Visible = false
+        title.Size = UDim2.new(1, 0, 1, 0)
         title.Position = UDim2.new(0, 0, 0, 0)
         title.Text = "Bring"
         title.TextSize = 11
@@ -1426,7 +1433,7 @@ mainFrame.InputBegan:Connect(function(input)
     end
 end)
 
--- Клик по title — развернуть (в квадрате title на весь квадрат)
+-- Клик по title — развернуть
 title.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
        or input.UserInputType == Enum.UserInputType.Touch then
@@ -1436,7 +1443,7 @@ title.InputBegan:Connect(function(input)
     end
 end)
 
--- X (удалить)
+-- X (удалить) — только в развёрнутом
 deleteGuiBtn.MouseButton1Click:Connect(function()
     if StopBring then pcall(StopBring) end
     if releaseBallBring then pcall(releaseBallBring) end
