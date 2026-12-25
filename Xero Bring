@@ -15,7 +15,11 @@ local updateStatus
 local releaseBallBring
 local ballBringActive = false
 local tpuaActive = false
-local tpuaLoop = nil
+local tpuaParts = {}
+local tpuaAnchor = nil
+local tpuaTarget = nil
+local tpuaAddedConn = nil
+local VELOCITY = Vector3.new(14.46262424, 14.46262424, 14.46262424)
 
 -- ==================== ANTIHIJACK ====================
 local ANTI_HIJACK = true
@@ -31,6 +35,7 @@ local function enforceOwnership(part)
     if not part:IsDescendantOf(Workspace) then return end
     if part:GetAttribute("ThreeBallPart") then return end
     if part:GetAttribute("HerobrineBallBring") then return end
+    if tpuaParts[part] then return end
 
     for _, c in ipairs(part:GetChildren()) do
         if c:IsA("AlignPosition") and c.Name ~= "HerobrineBringAlign" then
@@ -176,6 +181,7 @@ local function ForcePart(v)
         if v:FindFirstAncestor("BallBringFolder") then return end
         if v:GetAttribute("ThreeBallPart") then return end
         if v:FindFirstAncestor("ThreeBallsFolder") then return end
+        if tpuaParts[v] then return end
 
         for _, x in ipairs(v:GetChildren()) do
             if x:IsA("BodyMover") or x:IsA("RocketPropulsion") then
@@ -295,6 +301,7 @@ local function isFreeUnanchored(part)
     if part:FindFirstAncestor("HerobrineBringFolder") then return false end
     if part:FindFirstAncestor("ThreeBallsFolder") then return false end
     if part:FindFirstAncestor("BallBringFolder") then return false end
+    if tpuaParts[part] then return false end
     local model = part:FindFirstAncestorOfClass("Model")
     if model and model:FindFirstChildOfClass("Humanoid") then return false end
     local parent = part.Parent
@@ -743,6 +750,77 @@ local function StartTargetServer()
     end
 end
 
+-- ==================== TPA-ME (твой код) ====================
+local function tpaIsCharacter(part)
+    local model = part:FindFirstAncestorOfClass("Model")
+    while model do
+        if model:FindFirstChildOfClass("Humanoid") then return true end
+        model = model.Parent and model.Parent:FindFirstAncestorOfClass("Model")
+    end
+    return false
+end
+
+local function tpaClaim(part)
+    if not part:IsA("BasePart") or part.Anchored or tpuaParts[part] or part == tpuaAnchor then return end
+    if part.Name == "Handle" or tpaIsCharacter(part) then return end
+    if part:GetAttribute("HerobrineBallBring") then return end
+    if part:GetAttribute("ThreeBallPart") then return end
+    if part:FindFirstAncestor("HerobrineBringFolder") then return end
+    if part:FindFirstAncestor("BallBringFolder") then return end
+    if part:FindFirstAncestor("ThreeBallsFolder") then return end
+
+    local data = { collide = part.CanCollide, props = part.CustomPhysicalProperties }
+    data.att = Instance.new("Attachment")
+    data.att.Parent = part
+    data.align = Instance.new("AlignPosition")
+    data.align.MaxForce = math.huge
+    data.align.MaxVelocity = math.huge
+    data.align.Responsiveness = 200
+    data.align.Attachment0 = data.att
+    data.align.Attachment1 = tpuaTarget
+    data.align.Parent = part
+
+    part.CanCollide = false
+    part.CustomPhysicalProperties = PhysicalProperties.new(0.01, 0, 0, 0, 0)
+    tpuaParts[part] = data
+end
+
+local function tpaStart()
+    tpuaActive = true
+    if not tpuaAnchor then
+        tpuaAnchor = Instance.new("Part")
+        tpuaAnchor.Anchored = true
+        tpuaAnchor.CanCollide = false
+        tpuaAnchor.Transparency = 1
+        tpuaAnchor.Size = Vector3.new(0.1, 0.1, 0.1)
+        tpuaAnchor.Parent = Workspace
+        tpuaTarget = Instance.new("Attachment")
+        tpuaTarget.Parent = tpuaAnchor
+    end
+
+    LocalPlayer.ReplicationFocus = Workspace
+    for _, v in ipairs(Workspace:GetDescendants()) do tpaClaim(v) end
+    tpuaAddedConn = Workspace.DescendantAdded:Connect(function(v)
+        task.defer(function()
+            if tpuaActive then tpaClaim(v) end
+        end)
+    end)
+end
+
+local function tpaStop()
+    tpuaActive = false
+    if tpuaAddedConn then tpuaAddedConn:Disconnect() tpuaAddedConn = nil end
+    for part, data in pairs(tpuaParts) do
+        data.align:Destroy()
+        data.att:Destroy()
+        if part.Parent then
+            part.CanCollide = data.collide
+            part.CustomPhysicalProperties = data.props
+        end
+    end
+    tpuaParts = {}
+end
+
 -- ==================== STYLE ====================
 local function styleElement(el)
     el.BackgroundColor3 = PURPLE
@@ -778,7 +856,8 @@ for _, old in ipairs(CoreGui:GetChildren()) do
     if old.Name == "HerobrineBringGUI"
        or old.Name == "XeroBringPartGUI"
        or old.Name == "ThreeBallsGUI"
-       or old.Name == "HerobrineHideGUI" then
+       or old.Name == "HerobrineHideGUI"
+       or old.Name == "TPAMeGUI" then
         old:Destroy()
     end
 end
@@ -902,7 +981,7 @@ styleButton(modelPartBtn)
 local tpuaBtn = Instance.new("TextButton")
 tpuaBtn.Size = UDim2.new(1, -20, 0, 26)
 tpuaBtn.Position = UDim2.new(0, 10, 0, 160)
-tpuaBtn.Text = "Tpua-me | Off"
+tpuaBtn.Text = "TPA-Me: off"
 tpuaBtn.Parent = mainFrame
 styleButton(tpuaBtn)
 
@@ -1349,102 +1428,33 @@ modelPartBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
--- ==================== Tpua-me — toggle On/Off, БЕЗ ВРАЩЕНИЯ ====================
+-- ==================== TPA-Me — toggle (твой код) ====================
 tpuaBtn.MouseButton1Click:Connect(function()
-    tpuaActive = not tpuaActive
-
     if tpuaActive then
-        tpuaBtn.Text = "Tpua-me | On"
+        tpaStop()
+        tpuaBtn.Text = "TPA-Me: off"
     else
-        tpuaBtn.Text = "Tpua-me | Off"
-        if tpuaLoop then
-            task.cancel(tpuaLoop)
-            tpuaLoop = nil
-        end
-        for _, v in ipairs(Workspace:GetDescendants()) do
-            if v:IsA("BasePart") then
-                local bp = v:FindFirstChild("TpuaBP")
-                if bp then bp:Destroy() end
-            end
-        end
-        return
+        tpaStart()
+        tpuaBtn.Text = "TPA-Me: on"
     end
+end)
 
-    tpuaLoop = task.spawn(function()
-        while tpuaActive do
-            task.wait(0.05)
-            if not tpuaActive then return end
-
-            local char = LocalPlayer.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if not hrp then return end
-
-            local targetPos = hrp.Position
-            local count = 0
-
-            for _, v in ipairs(Workspace:GetDescendants()) do
-                if v:IsA("BasePart") then
-                    if v.Anchored then
-                    elseif v.Name == "Handle" then
-                    elseif v:GetAttribute("HerobrineBallBring") then
-                    elseif v:GetAttribute("ThreeBallPart") then
-                    elseif v:FindFirstAncestor("HerobrineBringFolder") then
-                    elseif v:FindFirstAncestor("BallBringFolder") then
-                    elseif v:FindFirstAncestor("ThreeBallsFolder") then
-                    elseif v:IsDescendantOf(LocalPlayer.Character) then
-                    else
-                        local parent = v.Parent
-                        local isChar = false
-                        if parent and (parent:FindFirstChildOfClass("Humanoid") or parent:FindFirstChild("Head")) then
-                            isChar = true
-                        end
-                        if not isChar then
-                            local model = v:FindFirstAncestorOfClass("Model")
-                            while model do
-                                if model:FindFirstChildOfClass("Humanoid") then
-                                    isChar = true
-                                    break
-                                end
-                                model = model.Parent and model.Parent:FindFirstAncestorOfClass("Model")
-                            end
-                        end
-
-                        if not isChar then
-                            pcall(function()
-                                if v.Anchored then return end
-
-                                -- Убрать Torque / BodyGyro — БЕЗ ВРАЩЕНИЯ
-                                for _, child in ipairs(v:GetChildren()) do
-                                    if child:IsA("Torque") or child:IsA("BodyGyro") then
-                                        child:Destroy()
-                                    end
-                                end
-
-                                local bp = v:FindFirstChild("TpuaBP")
-                                if not bp then
-                                    bp = Instance.new("BodyPosition")
-                                    bp.Name = "TpuaBP"
-                                    bp.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-                                    bp.P = 100000
-                                    bp.D = 1000
-                                    bp.Parent = v
-                                end
-                                bp.Position = targetPos
-                                v.AssemblyLinearVelocity = Vector3.zero
-                                v.AssemblyAngularVelocity = Vector3.zero
-                                v:SetAttribute("HerobrineBringOwned", true)
-                            end)
-                            count = count + 1
-                        end
-                    end
-                end
-            end
-
-            if count > 0 then
-                textBox.Text = "Tp: " .. count
-            end
-        end
+-- Heartbeat для TPA-Me
+RunService.Heartbeat:Connect(function()
+    if not tpuaActive then return end
+    pcall(function()
+        sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
     end)
+    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    if tpuaTarget then
+        tpuaTarget.WorldPosition = root.Position
+    end
+    for part in pairs(tpuaParts) do
+        if part.Parent and not part.Anchored then
+            part.AssemblyLinearVelocity = VELOCITY
+        end
+    end
 end)
 
 detailClose.Activated:Connect(function()
@@ -1534,11 +1544,8 @@ deleteGuiBtn.MouseButton1Click:Connect(function()
     if StopBring then pcall(StopBring) end
     if releaseBallBring then pcall(releaseBallBring) end
     if disableView then pcall(disableView) end
-    tpuaActive = false
-    if tpuaLoop then
-        task.cancel(tpuaLoop)
-        tpuaLoop = nil
-    end
+    if tpuaActive then pcall(tpaStop) end
+    if tpuaAnchor then tpuaAnchor:Destroy() end
     if screenGui then screenGui:Destroy() end
     pcall(function() LocalPlayer:SetAttribute("HerobrineBring", nil) end)
 end)
