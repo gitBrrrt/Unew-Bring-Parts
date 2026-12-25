@@ -1350,7 +1350,7 @@ modelPartBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
--- ==================== Tpua-me — toggle On/Off, только откреплённые ====================
+-- ==================== Tpua-me — toggle On/Off, ФИЗИЧЕСКИЙ телепорт ТОЛЬКО откреплённых ====================
 tpuaBtn.MouseButton1Click:Connect(function()
     tpuaActive = not tpuaActive
 
@@ -1362,12 +1362,19 @@ tpuaBtn.MouseButton1Click:Connect(function()
             task.cancel(tpuaLoop)
             tpuaLoop = nil
         end
+        -- Убрать BodyPosition со всех частей
+        for _, v in ipairs(Workspace:GetDescendants()) do
+            if v:IsA("BasePart") then
+                local bp = v:FindFirstChild("TpuaBP")
+                if bp then bp:Destroy() end
+            end
+        end
         return
     end
 
     tpuaLoop = task.spawn(function()
         while tpuaActive do
-            task.wait(0.016)
+            task.wait(0.05)
             if not tpuaActive then return end
 
             local char = LocalPlayer.Character
@@ -1378,39 +1385,61 @@ tpuaBtn.MouseButton1Click:Connect(function()
             local count = 0
 
             for _, v in ipairs(Workspace:GetDescendants()) do
-                if v:IsA("BasePart")
-                   and not v.Anchored
-                   and v.Name ~= "Handle"
-                   and not v:GetAttribute("HerobrineBallBring")
-                   and not v:GetAttribute("ThreeBallPart")
-                   and not v:FindFirstAncestor("HerobrineBringFolder")
-                   and not v:FindFirstAncestor("BallBringFolder")
-                   and not v:FindFirstAncestor("ThreeBallsFolder") then
-
-                    local parent = v.Parent
-                    local isChar = false
-                    if parent and (parent:FindFirstChildOfClass("Humanoid") or parent:FindFirstChild("Head")) then
-                        isChar = true
-                    end
-                    if not isChar and not v:IsDescendantOf(LocalPlayer.Character) then
-                        local model = v:FindFirstAncestorOfClass("Model")
-                        while model do
-                            if model:FindFirstChildOfClass("Humanoid") then
-                                isChar = true
-                                break
-                            end
-                            model = model.Parent and model.Parent:FindFirstAncestorOfClass("Model")
+                -- ЖЁСТКИЙ ФИЛЬТР — Anchored не трогать
+                if v:IsA("BasePart") then
+                    if v.Anchored then
+                        -- Anchored — НЕ трогаем
+                    elseif v.Name == "Handle" then
+                        -- Handle — НЕ трогаем
+                    elseif v:GetAttribute("HerobrineBallBring") then
+                        -- Ball-Bring — НЕ трогаем
+                    elseif v:GetAttribute("ThreeBallPart") then
+                        -- Модели — НЕ трогаем
+                    elseif v:FindFirstAncestor("HerobrineBringFolder") then
+                        -- Bring — НЕ трогаем
+                    elseif v:FindFirstAncestor("BallBringFolder") then
+                        -- Ball-Bring folder — НЕ трогаем
+                    elseif v:FindFirstAncestor("ThreeBallsFolder") then
+                        -- Models folder — НЕ трогаем
+                    elseif v:IsDescendantOf(LocalPlayer.Character) then
+                        -- Свой персонаж — НЕ трогаем
+                    else
+                        local parent = v.Parent
+                        local isChar = false
+                        if parent and (parent:FindFirstChildOfClass("Humanoid") or parent:FindFirstChild("Head")) then
+                            isChar = true
                         end
-                    end
+                        if not isChar then
+                            local model = v:FindFirstAncestorOfClass("Model")
+                            while model do
+                                if model:FindFirstChildOfClass("Humanoid") then
+                                    isChar = true
+                                    break
+                                end
+                                model = model.Parent and model.Parent:FindFirstAncestorOfClass("Model")
+                            end
+                        end
 
-                    if not isChar and not v:IsDescendantOf(LocalPlayer.Character) then
-                        pcall(function()
-                            v.CFrame = CFrame.new(targetPos)
-                            v.AssemblyLinearVelocity = Vector3.zero
-                            v.AssemblyAngularVelocity = Vector3.zero
-                            v:SetAttribute("HerobrineBringOwned", true)
-                        end)
-                        count = count + 1
+                        if not isChar then
+                            pcall(function()
+                                if v.Anchored then return end
+
+                                local bp = v:FindFirstChild("TpuaBP")
+                                if not bp then
+                                    bp = Instance.new("BodyPosition")
+                                    bp.Name = "TpuaBP"
+                                    bp.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+                                    bp.P = 100000
+                                    bp.D = 1000
+                                    bp.Parent = v
+                                end
+                                bp.Position = targetPos
+                                v.AssemblyLinearVelocity = Vector3.zero
+                                v.AssemblyAngularVelocity = Vector3.zero
+                                v:SetAttribute("HerobrineBringOwned", true)
+                            end)
+                            count = count + 1
+                        end
                     end
                 end
             end
@@ -1483,12 +1512,10 @@ local function setCollapsed(state)
     end
 end
 
--- − (свернуть)
 hideGuiBtn.MouseButton1Click:Connect(function()
     setCollapsed(true)
 end)
 
--- Клик по квадрату — развернуть
 mainFrame.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
        or input.UserInputType == Enum.UserInputType.Touch then
@@ -1498,7 +1525,6 @@ mainFrame.InputBegan:Connect(function(input)
     end
 end)
 
--- Клик по title — развернуть
 title.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
        or input.UserInputType == Enum.UserInputType.Touch then
@@ -1508,7 +1534,6 @@ title.InputBegan:Connect(function(input)
     end
 end)
 
--- X (удалить)
 deleteGuiBtn.MouseButton1Click:Connect(function()
     if StopBring then pcall(StopBring) end
     if releaseBallBring then pcall(releaseBallBring) end
