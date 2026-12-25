@@ -899,7 +899,6 @@ modelPartBtn.Text = "Model Part"
 modelPartBtn.Parent = mainFrame
 styleButton(modelPartBtn)
 
--- Tpua-me — toggle (Off/On), только откреплённые
 local tpuaBtn = Instance.new("TextButton")
 tpuaBtn.Size = UDim2.new(1, -20, 0, 26)
 tpuaBtn.Position = UDim2.new(0, 10, 0, 160)
@@ -1350,7 +1349,7 @@ modelPartBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
--- ==================== Tpua-me — toggle On/Off, ФИЗИЧЕСКИЙ телепорт ТОЛЬКО откреплённых ====================
+-- ==================== Tpua-me — toggle On/Off, БЕЗ ВРАЩЕНИЯ ====================
 tpuaBtn.MouseButton1Click:Connect(function()
     tpuaActive = not tpuaActive
 
@@ -1362,7 +1361,6 @@ tpuaBtn.MouseButton1Click:Connect(function()
             task.cancel(tpuaLoop)
             tpuaLoop = nil
         end
-        -- Убрать BodyPosition со всех частей
         for _, v in ipairs(Workspace:GetDescendants()) do
             if v:IsA("BasePart") then
                 local bp = v:FindFirstChild("TpuaBP")
@@ -1385,24 +1383,15 @@ tpuaBtn.MouseButton1Click:Connect(function()
             local count = 0
 
             for _, v in ipairs(Workspace:GetDescendants()) do
-                -- ЖЁСТКИЙ ФИЛЬТР — Anchored не трогать
                 if v:IsA("BasePart") then
                     if v.Anchored then
-                        -- Anchored — НЕ трогаем
                     elseif v.Name == "Handle" then
-                        -- Handle — НЕ трогаем
                     elseif v:GetAttribute("HerobrineBallBring") then
-                        -- Ball-Bring — НЕ трогаем
                     elseif v:GetAttribute("ThreeBallPart") then
-                        -- Модели — НЕ трогаем
                     elseif v:FindFirstAncestor("HerobrineBringFolder") then
-                        -- Bring — НЕ трогаем
                     elseif v:FindFirstAncestor("BallBringFolder") then
-                        -- Ball-Bring folder — НЕ трогаем
                     elseif v:FindFirstAncestor("ThreeBallsFolder") then
-                        -- Models folder — НЕ трогаем
                     elseif v:IsDescendantOf(LocalPlayer.Character) then
-                        -- Свой персонаж — НЕ трогаем
                     else
                         local parent = v.Parent
                         local isChar = false
@@ -1423,6 +1412,13 @@ tpuaBtn.MouseButton1Click:Connect(function()
                         if not isChar then
                             pcall(function()
                                 if v.Anchored then return end
+
+                                -- Убрать Torque / BodyGyro — БЕЗ ВРАЩЕНИЯ
+                                for _, child in ipairs(v:GetChildren()) do
+                                    if child:IsA("Torque") or child:IsA("BodyGyro") then
+                                        child:Destroy()
+                                    end
+                                end
 
                                 local bp = v:FindFirstChild("TpuaBP")
                                 if not bp then
