@@ -1,3 +1,10 @@
+-- ============================================================
+-- XERO BRING PART (Bring-система)
+-- Квадрат 36×36 — только "Bring", без X
+-- Bring моментальный (P 60k, D 500, Torque 1 млн)
+-- Части не падают — шар в торсе
+-- ============================================================
+
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -17,7 +24,7 @@ local ballBringActive = false
 
 -- ==================== ANTIHIJACK ====================
 local ANTI_HIJACK = true
-local HIJACK_CHECK_INTERVAL = 0.2
+local HIJACK_CHECK_INTERVAL = 0.3
 local lastHijackCheck = 0
 
 local AnchorPart
@@ -56,12 +63,12 @@ local function enforceOwnership(part)
         align.Name = "HerobrineBringAlign"
         align.MaxForce = math.huge
         align.MaxVelocity = math.huge
-        align.Responsiveness = 300
+        align.Responsiveness = 500
         align.Parent = part
     else
         align.MaxForce = math.huge
         align.MaxVelocity = math.huge
-        align.Responsiveness = 300
+        align.Responsiveness = 500
     end
 
     local att2 = part:FindFirstChild("HerobrineBringAtt")
@@ -199,7 +206,7 @@ local function ForcePart(v)
         Torque.Attachment0 = Attachment2
         AlignPosition.MaxForce = math.huge
         AlignPosition.MaxVelocity = math.huge
-        AlignPosition.Responsiveness = 300
+        AlignPosition.Responsiveness = 500
         AlignPosition.Attachment0 = Attachment2
         AlignPosition.Attachment1 = Attachment1
     end
@@ -276,12 +283,12 @@ local ballBringTargets = {}
 local ballBringTimers = {}
 local ballBringLoop = nil
 
-local MAX_CONTROLLED_BALLS = 300
-local BALL_BRING_SPEED = 150000
-local BALL_BRING_P = 20000
-local BALL_BRING_D = 1500
+local MAX_CONTROLLED_BALLS = 200
+local BALL_BRING_SPEED = 100000
+local BALL_BRING_P = 60000
+local BALL_BRING_D = 500
 local TARGET_HOLD_TIME = 5.0
-local BALL_BRING_INTERVAL = 0.02
+local BALL_BRING_INTERVAL = 0.016
 
 local function isFreeUnanchored(part)
     if not part:IsA("BasePart") then return false end
@@ -372,7 +379,7 @@ local function claimBallBringPart(part)
 
     local torque = Instance.new("Torque")
     torque.Name = "BallBringTorque"
-    torque.Torque = Vector3.new(10000000, 10000000, 10000000)
+    torque.Torque = Vector3.new(1000000, 1000000, 1000000)
     torque.Parent = part
 
     return {
@@ -578,30 +585,19 @@ local function startBallBring(numTargets, enableViewAfter)
                     local targetPlayerRef = ballBringTargets[ballIdx]
 
                     if anchor and anchor.Parent and targetPos then
-                        local dist = (targetPos - anchor.Position).Magnitude
-                        local desiredPos
-
-                        if dist > 20 then
-                            desiredPos = targetPos
-                        else
-                            desiredPos = targetPos + Vector3.new(
-                                math.cos(spin + i) * 0.3,
-                                math.sin(spin + i * 1.3) * 0.3,
-                                math.cos(spin + i * 0.7) * 0.3
-                            )
-                        end
+                        -- [FIX] Всегда к цели — никакого "dist > 20" / "dist <= 20"
+                        local desiredPos = targetPos + Vector3.new(
+                            math.cos(spin + i) * 0.3,
+                            math.sin(spin + i * 1.3) * 0.3,
+                            math.cos(spin + i * 0.7) * 0.3
+                        )
 
                         anchor.CFrame = CFrame.new(desiredPos)
 
                         if targetPlayerRef and not isPlayerBrought(targetPlayerRef) then
                             pcall(function()
+                                -- [FIX] Не сбрасываем AssemblyLinearVelocity — только BodyPosition + Torque
                                 item.mover.Position = desiredPos
-                                part.AssemblyAngularVelocity = Vector3.new(
-                                    math.random(-2000, 2000) * 0.01,
-                                    math.random(-2000, 2000) * 0.01,
-                                    math.random(-2000, 2000) * 0.01
-                                )
-                                part.AssemblyLinearVelocity = Vector3.zero
                             end)
                         end
                     end
@@ -1322,7 +1318,7 @@ targetServerBtn.MouseButton1Click:Connect(function()
     detailFrame.Visible = false
 end)
 
--- Model Part — загрузчик по ссылке (каждый клик загружает заново)
+-- Model Part — загрузчик по ссылке
 modelPartBtn.MouseButton1Click:Connect(function()
     local url = "https://raw.githubusercontent.com/gitBrrrt/Model/refs/heads/main/Animations%20part"
     modelPartBtn.Text = "Model Part (loading...)"
@@ -1383,10 +1379,10 @@ stopWindowBtn.Activated:Connect(function()
     disableView()
 end)
 
--- ==================== − (свернуть в 120×32 "Bring") / X (удалить) ====================
+-- ==================== − (свернуть в 36×36 "Bring") / X (удалить) ====================
 local collapsed = false
 local expandedSize = UDim2.new(0, 210, 0, 185)
-local collapsedSize = UDim2.new(0, 120, 0, 32)
+local collapsedSize = UDim2.new(0, 36, 0, 36)   -- [FIX] реальный квадрат
 
 local function setCollapsed(state)
     collapsed = state
@@ -1402,20 +1398,23 @@ local function setCollapsed(state)
     if state then
         mainFrame.Size = collapsedSize
         hideGuiBtn.Visible = false
-        deleteGuiBtn.Position = UDim2.new(0, 98, 0, 5)
-        title.Size = UDim2.new(0, 90, 0, 22)
-        title.Position = UDim2.new(0, 5, 0, 5)
+        deleteGuiBtn.Visible = false           -- [FIX] X скрыта в квадрате
+        title.Size = UDim2.new(1, 0, 1, 0)     -- [FIX] title на весь квадрат
+        title.Position = UDim2.new(0, 0, 0, 0)
         title.Text = "Bring"
-        title.TextSize = 12
+        title.TextSize = 11
+        title.TextXAlignment = Enum.TextXAlignment.Center
     else
         mainFrame.Size = expandedSize
         hideGuiBtn.Visible = true
+        deleteGuiBtn.Visible = true
         hideGuiBtn.Position = UDim2.new(1, -54, 0, 3)
         deleteGuiBtn.Position = UDim2.new(1, -28, 0, 3)
         title.Size = UDim2.new(1, -70, 0, 22)
         title.Position = UDim2.new(0, 5, 0, 4)
         title.Text = "Xero Bring Part"
         title.TextSize = 14
+        title.TextXAlignment = Enum.TextXAlignment.Center
     end
 end
 
@@ -1434,7 +1433,7 @@ mainFrame.InputBegan:Connect(function(input)
     end
 end)
 
--- Клик по title (в квадрате) — развернуть
+-- Клик по title — развернуть (в квадрате title на весь квадрат)
 title.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
        or input.UserInputType == Enum.UserInputType.Touch then
