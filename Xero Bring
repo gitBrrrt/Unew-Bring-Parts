@@ -4,6 +4,7 @@
 -- Bring — до Stop Bring (math.huge)
 -- Target Server — 5 сек на игрока
 -- Квадрат 36×36 — только "Bring", без X
+-- Tpua-me — телепорт всех партов в себя
 -- ============================================================
 
 local CoreGui = game:GetService("CoreGui")
@@ -286,7 +287,7 @@ local ballBringLoop = nil
 
 local MAX_CONTROLLED_BALLS = 200
 local BALL_BRING_SPEED = 100000
-local BALL_BRING_P = 10000       -- [FIX] слабая тяга — Torque крутит видно
+local BALL_BRING_P = 10000
 local BALL_BRING_D = 500
 local TARGET_HOLD_TIME = 5.0
 local BALL_BRING_INTERVAL = 0.016
@@ -378,7 +379,6 @@ local function claimBallBringPart(part)
     mover.Position = part.Position
     mover.Parent = part
 
-    -- [FIX] Torque 500k — как Shashlik — вращение видно
     local torque = Instance.new("Torque")
     torque.Name = "BallBringTorque"
     torque.Torque = Vector3.new(500000, 500000, 500000)
@@ -797,7 +797,7 @@ screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = CoreGui
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 210, 0, 185)
+mainFrame.Size = UDim2.new(0, 210, 0, 215)
 mainFrame.Position = UDim2.new(0.5, -105, 0.65, 0)
 mainFrame.BackgroundColor3 = PURPLE
 mainFrame.BackgroundTransparency = 0.1
@@ -908,6 +908,15 @@ modelPartBtn.Text = "Model Part"
 modelPartBtn.Parent = mainFrame
 styleButton(modelPartBtn)
 modelPartBtn.BackgroundColor3 = Color3.fromRGB(25, 90, 45)
+
+-- [NEW] Кнопка Tpua-me — телепорт всех партов в себя
+local tpuaBtn = Instance.new("TextButton")
+tpuaBtn.Size = UDim2.new(1, -20, 0, 26)
+tpuaBtn.Position = UDim2.new(0, 10, 0, 160)
+tpuaBtn.Text = "Tpua-me"
+tpuaBtn.Parent = mainFrame
+styleButton(tpuaBtn)
+tpuaBtn.BackgroundColor3 = Color3.fromRGB(120, 60, 20)
 
 local statusLabel = Instance.new("TextLabel")
 statusLabel.Size = UDim2.new(1, -10, 0, 14)
@@ -1357,6 +1366,56 @@ modelPartBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
+-- [NEW] Tpua-me — телепорт всех партов в себя
+tpuaBtn.MouseButton1Click:Connect(function()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    local targetPos = hrp.Position
+    local count = 0
+
+    for _, v in ipairs(Workspace:GetDescendants()) do
+        if v:IsA("BasePart")
+           and not v.Anchored
+           and v.Name ~= "Handle"
+           and not v:GetAttribute("HerobrineBallBring")
+           and not v:GetAttribute("ThreeBallPart")
+           and not v:FindFirstAncestor("HerobrineBringFolder")
+           and not v:FindFirstAncestor("BallBringFolder")
+           and not v:FindFirstAncestor("ThreeBallsFolder") then
+
+            local parent = v.Parent
+            local isChar = false
+            if parent and (parent:FindFirstChildOfClass("Humanoid") or parent:FindFirstChild("Head")) then
+                isChar = true
+            end
+            if not isChar and not v:IsDescendantOf(LocalPlayer.Character) then
+                local model = v:FindFirstAncestorOfClass("Model")
+                while model do
+                    if model:FindFirstChildOfClass("Humanoid") then
+                        isChar = true
+                        break
+                    end
+                    model = model.Parent and model.Parent:FindFirstAncestorOfClass("Model")
+                end
+            end
+
+            if not isChar and not v:IsDescendantOf(LocalPlayer.Character) then
+                pcall(function()
+                    v.CFrame = CFrame.new(targetPos)
+                    v.AssemblyLinearVelocity = Vector3.zero
+                    v.AssemblyAngularVelocity = Vector3.zero
+                    v:SetAttribute("HerobrineBringOwned", true)
+                end)
+                count = count + 1
+            end
+        end
+    end
+
+    textBox.Text = "Tp: " .. count
+end)
+
 detailClose.Activated:Connect(function()
     detailFrame.Visible = false
 end)
@@ -1381,7 +1440,7 @@ end)
 
 -- ==================== − (свернуть в 36×36 "Bring") / X (удалить) ====================
 local collapsed = false
-local expandedSize = UDim2.new(0, 210, 0, 185)
+local expandedSize = UDim2.new(0, 210, 0, 215)
 local collapsedSize = UDim2.new(0, 36, 0, 36)
 
 local function setCollapsed(state)
@@ -1443,7 +1502,7 @@ title.InputBegan:Connect(function(input)
     end
 end)
 
--- X (удалить) — только в развёрнутом
+-- X (удалить)
 deleteGuiBtn.MouseButton1Click:Connect(function()
     if StopBring then pcall(StopBring) end
     if releaseBallBring then pcall(releaseBallBring) end
